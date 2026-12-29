@@ -74,13 +74,23 @@ jobs:
           curl --fail --silent --show-error "$PUBLIC_URL/api/docs" | grep -q '<title>SwaggerUI</title>'
           # Independently verify the default city and every integrated source.
           for city in krakow gzm szczecin poznan gdansk lodz; do
-            payload=$(curl --fail --retry 2 --max-time 60 --silent --show-error "$PUBLIC_URL/api/transport/live?city=$city")
-            jq -e '(.bus.vehicles | type == "array") and (.tram.vehicles | type == "array") and (.other.vehicles | type == "array")' <<< "$payload"
+            valid=0
+            for attempt in 1 2 3; do
+              payload=$(curl --fail --retry 1 --max-time 45 --silent --show-error "$PUBLIC_URL/api/transport/live?city=$city") || payload='{}'
+              if jq -e '(.bus.vehicles | type == "array") and (.tram.vehicles | type == "array") and (.other.vehicles | type == "array")' <<< "$payload" >/dev/null; then
+                valid=1
+                break
+              fi
+              echo "::warning::Awaiting new city contract for $city (attempt $attempt)"
+              sleep 8
+            done
+            test "$valid" = 1 || { echo "::error::New city contract unavailable: $city"; exit 1; }
             if [ "$city" = krakow ] && ! jq -e '(.bus.status == "available" and (.bus.vehicles | length > 0)) or (.tram.status == "available" and (.tram.vehicles | length > 0))' <<< "$payload" >/dev/null; then
               echo "::warning::Default city GPS unavailable; portfolio live-source gate is open"
             fi
             jq -c --arg city "$city" '{city:$city,bus:.bus.status,tram:.tram.status,other:.other.status,vehicles:([.bus.vehicles,.tram.vehicles,.other.vehicles]|flatten|length),issues:.sourceIssues}' <<< "$payload"
           done
           curl --fail --silent --show-error "$PUBLIC_URL/api/transport/network?city=krakow" | jq -e '.data.stops | length > 100'
+          curl --fail --silent --show-error "$PUBLIC_URL/api/transport/network?city=gzm" | jq -e '.data.stops | length > 100' || echo "::warning::GZM static source unavailable"
           # Warsaw is retained, but its unreliable legacy source no longer blocks release.
           curl --fail --silent --show-error "$PUBLIC_URL/api/transport/live" | jq -c '{warsaw:{bus:.bus.status,tram:.tram.status}}' || echo "::warning::Warsaw legacy API unavailable"
