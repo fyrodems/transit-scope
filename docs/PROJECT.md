@@ -1,0 +1,16 @@
+# TransitScope — approved discovery
+## Purpose
+Public bilingual (PL/EN) portfolio application for Warsaw transport analysts and urban planners, targeting NASK frontend requirements. No authentication, admin panel, journey planner, custom design system or paid services.
+## Scope
+Live map of vehicles, stops and routes; route explorer with timetables and frequency; analytics with rolling 30-day history; spatial coverage at 400/800 m straight-line distance (not walking accessibility); About with sources and API docs. Real data only, explicit missing/stale states. Light/dark themes.
+## Architecture
+React, TypeScript, Vite, shadcn/ui, Tailwind, OpenLayers, Turf.js, TanStack Query, REST/OpenAPI, generated client, Swagger UI, minimal Node.js backend (NestJS only if justified), free Neon PostgreSQL, PostGIS if needed. GitHub Actions, Vitest, RTL, Playwright, axe-core. Proposed hosting: Cloudflare Pages for static frontend and Workers for lightweight API and scheduled ingestion (Node compatibility to validate; lightweight Hono adapter if NestJS is unsuitable). No Render, no paid plans or automatic paid upgrades. Hosting choice provisional until quotas and compatibility verified.
+## Data feasibility gate
+Before implementing ingestion, verify official Warsaw GTFS timetable and geometry sources, vehicle position API, trip updates/delay availability, credentials, licenses, attribution, rate limits and actual response samples. Do not assume GTFS-RT exists: adapt official formats to normalized API. Historical delay analytics only when reliable trip matching and schedule comparison are possible; otherwise report observed vehicle activity and coverage. Collect compact aggregates at a quota-safe cadence, retain 30 days, show sample coverage and gaps; history grows from first collection unless licensed historical data exists. No fabricated history. Validate free database storage, compute, cron and map tile terms; cap usage and degrade gracefully rather than incur charges. Never expose API keys.
+## Delivery (five PRs)
+1. Foundation: validate sources and free hosting, scaffold UI/API, bilingual themes, CI, deploy shell. Acceptance: public URL, build/typecheck/lint/tests green, no paid resources, documented data feasibility.
+2. Transport & GIS: ingest static and live data, typed REST/OpenAPI, map layers, route/stop/vehicle details, stale/error states. Acceptance: actual Warsaw data, source timestamps, attribution, API contract tests.
+3. Product features: route explorer, frequency, coverage, analytics, scheduled collection and 30-day retention. Acceptance: filters work, coverage methodology documented, retention tested, historical gaps visible, no invented delays.
+4. Engineering quality: keyboard and screen-reader alternatives, WCAG 2.2 AA audit (no unsupported compliance claims), unit/integration/E2E tests, map performance benchmarks before/after, security and quota checks.
+5. Portfolio release: final deployment, English README, concise C4 diagram, screenshots, case study, CV summary, verified live demo.
+Each PR: tests, merge, deployment and smoke check; document blockers before claiming completion. No GitLab mirror, Jira, standalone Storybook or unnecessary infrastructure. Budget strictly PLN 0. No production SLA implied. Discovery documentation is initial commit; implementation starts with PR 1.
