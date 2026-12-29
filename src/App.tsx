@@ -69,7 +69,7 @@ export default function App() {
           {section === 'about' ? (
             <Card className="p-6 md:p-8"><h2 className="text-xl font-semibold">{t.sourceHeading}</h2><p className="mt-2 max-w-prose text-muted-foreground">{t.sourceBody}</p>
               <ul className="mt-5 grid gap-3">{[
-                [t.sourceCity, 'https://api.um.warszawa.pl/'],
+                [t.sourceCity, 'https://dane.um.warszawa.pl/pl'],
                 [t.sourceZtm, 'https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/'],
                 [t.contract, '/api/docs'],
                 [t.project, 'https://github.com/fyrodems/transit-scope'],
