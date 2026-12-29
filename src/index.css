@@ -122,3 +122,5 @@ body { background: var(--background); color: var(--foreground); font-size: 14px;
 .product-panel table th { background:var(--muted); color:var(--foreground); font-size:12px; }
 .product-panel table tbody tr:hover { background:var(--muted); }
 @media (max-width:760px) { .coverage-grid { grid-template-columns:minmax(0,1fr); } .product-panel { padding:12px; } .route-catalog-grid { grid-template-columns:repeat(auto-fill,minmax(125px,1fr)); } }
+
+.map-toolbar button[aria-disabled="true"] { color:var(--muted-foreground); cursor:wait; }
