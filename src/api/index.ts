@@ -1,8 +1,8 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { TypedResponse } from 'hono'
 import { swaggerUI } from '@hono/swagger-ui'
-import { live, networkResult, routeDetail } from '../transport/contract'
-import { emptyLive, WarsawLive } from './legacy'
+import { live, networkResult, routeDetail } from '../transport/contract.ts'
+import { emptyLive, WarsawLive } from './legacy.ts'
 export { WarsawLive }
 
 type Bindings = {

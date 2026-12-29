@@ -15,7 +15,7 @@ test('transport layers, selection, partial outage and route details', async ({ p
   } } }))
   await page.route('**/api/transport/routes/**', r => r.fulfill({ json: { id: routeId, line: 'TEST', name: 'Fixture route', mode: 'bus', stopIds: ['test-stop'], shapes: [[[21.012,52.23],[21.02,52.24]]] } }))
   // Don't hit OSM in automated tests.
-  await page.route('https://*.tile.openstreetmap.org/**', r => r.abort())
+  await page.route('https://tile.openstreetmap.org/**', r => r.abort())
   await page.goto('/')
   await expect(page.getByRole('region', { name: 'Interactive map of Warsaw' })).toBeVisible()
   await expect(page.getByText('Trams · Unavailable')).toBeVisible()
@@ -26,6 +26,6 @@ test('transport layers, selection, partial outage and route details', async ({ p
   await expect(page.getByRole('option', { name: /test-1/ })).toHaveCount(0)
   await page.getByLabel('Route', { exact: true }).selectOption(routeId)
   await expect(page.getByText(/TEST · Fixture route · 1 Stops/)).toBeVisible()
-  await page.getByLabel('Stops', { exact: true }).filter({has: page.getByRole('option', {name:'Test stop · test-stop'})}).selectOption('test-stop')
+  await page.getByRole('listbox', { name: 'Stops', exact: true }).selectOption('test-stop')
   await expect(page.getByText('Test stop · test-stop', { exact: true }).last()).toBeVisible()
 })

@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import time
 import urllib.parse
 import urllib.request
 
@@ -35,14 +36,19 @@ def main():
     if not key:
         raise SystemExit("Missing Warsaw API secret")
     url = SOURCE + "/api/action/dbstore_get/?" + urllib.parse.urlencode({"id": RESOURCE, "apikey": key})
-    try:
-        # Never log exception strings: a URL may include the credential.
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = json.loads(response.read(15_000_001))
-        stops = normalize(data)
-    except Exception as error:
-        print(f"Official stop feed unavailable ({type(error).__name__})")
-        return 1
+    for attempt in range(3):
+        try:
+            # Never log exception strings: a URL may include the credential.
+            with urllib.request.urlopen(url, timeout=20) as response:
+                data = json.loads(response.read(15_000_001))
+            stops = normalize(data)
+            break
+        except Exception as error:
+            reason = getattr(error, "reason", error)
+            print(f"Official stop feed unavailable ({type(error).__name__}/{type(reason).__name__}, errno={getattr(reason, 'errno', None)}, HTTP={getattr(error, 'code', None)})")
+            if attempt == 2 or getattr(error, "code", 0) in (401, 403, 429) or isinstance(error, ValueError):
+                return 1
+            time.sleep(8)
     retrieved = dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
     output = Path("dist/transport/network.json")
     output.parent.mkdir(parents=True, exist_ok=True)

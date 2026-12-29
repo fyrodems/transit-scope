@@ -68,7 +68,7 @@ export default function TransportMap({ language, theme }: { language: Language; 
         <p className="mt-2 text-xs text-muted-foreground">{t.liveNote} {t.zoomNote}</p>
       </div>
       <div className="min-w-0 space-y-3">
-        <label className="block text-sm font-medium">{t.route}<select className={options} value={routeId} onChange={e => { setRouteId(e.target.value); setSelected(undefined) }} disabled={!data?.routes.length}><option value="">{t.choose}</option>{data?.routes.map(r => <option key={r.id} value={r.id}>{r.line} · {r.name}</option>)}</select></label>
+        <label className="block text-sm font-medium">{t.route}<select aria-label={t.route} className={options} value={routeId} onChange={e => { setRouteId(e.target.value); setSelected(undefined) }} disabled={!data?.routes.length}><option value="">{t.choose}</option>{data?.routes.map(r => <option key={r.id} value={r.id}>{r.line} · {r.name}</option>)}</select></label>
         {route.isError && <p role="status">{t.routeError}</p>}
         <label className="block text-sm font-medium">{t.search}<input className={options} value={query} onChange={e => setQuery(e.target.value)} /></label>
         <select className={options} size={5} aria-label={t.number} value={selected?.kind === 'vehicle' ? selected.id : ''} onChange={e => setSelected({ kind: 'vehicle', id: e.target.value })}>
