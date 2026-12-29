@@ -15,6 +15,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
+          import concurrent.futures
           import datetime as dt
           import json
           import os
@@ -33,7 +34,8 @@ jobs:
                   with urllib.request.urlopen(base + "?" + params, timeout=20) as res:
                       data = json.load(res)
               except Exception as exc:
-                  print(f"Type {kind}: request failed ({type(exc).__name__})")
+                  reason = getattr(exc, "reason", exc)
+                  print(f"Type {kind}: request failed ({type(exc).__name__}/{type(reason).__name__}, errno={getattr(reason, 'errno', None)})")
                   return {}
               rows = data.get("result") if isinstance(data, dict) else None
               if not isinstance(rows, list):
@@ -58,9 +60,14 @@ jobs:
               fresh = sum(-30 <= a <= 120 for a in ages)
               print(f"Type {kind}: {len(rows)} records; {len(valid)} valid vehicles; {fresh} timestamps within 120s; newest age {min(ages):.0f}s" if ages else f"Type {kind}: no valid GPS records")
               return valid
-          initial = {k:sample(k) for k in (1,2)}
+          def both():
+              with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                  return dict(zip((1,2),pool.map(sample,(1,2))))
+          initial = both()
+          if not any(initial.values()):
+              raise SystemExit("FAIL: no authenticated GPS data in initial sample")
           time.sleep(20)
-          final = {k:sample(k) for k in (1,2)}
+          final = both()
           passed = True
           for k in (1,2):
               a,b = initial[k], final[k]
