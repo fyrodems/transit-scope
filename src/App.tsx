@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card'
 import { copy } from '@/lib/copy'
 import { fetchHealth } from '@/lib/api'
 import { readPreference, savePreference, type Language, type Theme } from '@/lib/preferences'
+import TransportMap from '@/transport/TransportMap'
 import { cn } from '@/lib/utils'
 
 const sections = [{ key: 'map', icon: Map }, { key: 'routes', icon: Route }, { key: 'analytics', icon: ChartNoAxesCombined }, { key: 'coverage', icon: Layers3 }, { key: 'about', icon: CircleHelp }] as const
@@ -64,18 +65,19 @@ export default function App() {
               <div className="min-w-0 flex-1"><h2 className="text-xs font-medium text-muted-foreground">{t.status}</h2><p role="status" className="mt-1 flex items-center gap-2 text-sm font-semibold"><span aria-hidden="true" className={cn('size-2 rounded-full', health.isSuccess && !health.isError ? 'bg-emerald-500' : 'bg-amber-500')} />{status}</p></div>
               {health.isError && <Button variant="outline" onClick={() => void health.refetch()}>{t.retry}</Button>}
             </Card>
-            <Card className="flex items-center gap-4 p-4"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted"><Database size={20} aria-hidden="true" /></span><div><h2 className="text-xs font-medium text-muted-foreground">{t.dataStatus}</h2><p className="mt-1 text-sm font-semibold">{t.pending}</p></div></Card>
+            <Card className="flex items-center gap-4 p-4"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted"><Database size={20} aria-hidden="true" /></span><div><h2 className="text-xs font-medium text-muted-foreground">{t.dataStatus}</h2><p className="mt-1 text-sm font-semibold">{health.data?.dataStatus === 'configured' ? t.configured : t.pending}</p></div></Card>
           </div>
           {section === 'about' ? (
             <Card className="p-6 md:p-8"><h2 className="text-xl font-semibold">{t.sourceHeading}</h2><p className="mt-2 max-w-prose text-muted-foreground">{t.sourceBody}</p>
               <ul className="mt-5 grid gap-3">{[
-                [t.sourceCity, 'https://dane.um.warszawa.pl/pl'],
+                [t.sourceCity, 'https://api.um.warszawa.pl'],
+                [language === 'pl' ? 'Nowy portal danych' : 'New open data portal', 'https://dane.um.warszawa.pl/pl'],
                 [t.sourceZtm, 'https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/'],
                 [t.contract, '/api/docs'],
                 [t.project, 'https://github.com/fyrodems/transit-scope'],
               ].map(([label, url]) => <li key={url}><a className="inline-flex items-center gap-2 rounded-sm font-medium text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring" href={url}>{label}<ExternalLink size={14} aria-hidden="true" /></a></li>)}</ul>
             </Card>
-          ) : (
+          ) : section === 'map' ? <TransportMap language={language} theme={theme} /> : (
             <Card className="grid min-h-[380px] place-items-center p-8 text-center md:min-h-[470px]">
               <div className="max-w-md"><div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-accent text-accent-foreground"><Icon size={30} aria-hidden="true" /></div>
                 <h2 className="text-xl font-semibold">{t.unavailable}</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">{t.unavailableBody}</p>

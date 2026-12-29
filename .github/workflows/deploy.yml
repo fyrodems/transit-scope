@@ -40,10 +40,39 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - run: npm run deploy
+      - name: Import and verify approved Warsaw GTFS
+        run: bash scripts/fetch-warsaw-gtfs.sh
+      - name: Deploy with server-side Warsaw credential
+        env:
+          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
+        run: |
+          test -n "$WARSAW_API_KEY" || { echo "::error::Missing Warsaw API secret"; exit 1; }
+          umask 077
+          secrets_file=$(mktemp)
+          trap 'rm -f "$secrets_file"' EXIT
+          node -e 'process.stdout.write(JSON.stringify({WARSAW_API_KEY: process.env.WARSAW_API_KEY}))' > "$secrets_file"
+          npm run deploy -- --secrets-file "$secrets_file"
       - name: Verify public deployment
         run: |
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/" | grep -q '<title>TransitScope'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/health" | jq -e '.service == "transit-scope" and .status == "ok"'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/openapi.json" | jq -e '.paths["/api/health"]'
+          network=$(curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/network")
+          jq -e '.status == "available" and (.data.stops | length > 1000) and (.data.routes | length > 100) and (.data.sourceCreatedAt != null)' <<< "$network"
+          route_id=$(jq -r '[.data.routes[] | select(.mode == "bus")][0].id' <<< "$network")
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/routes/$route_id" | jq -e '(.shapes | length > 0) and (.stopIds | length > 0)'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/transport/bus-shapes.zip" -o /tmp/bus-shapes.zip
+          unzip -tq /tmp/bus-shapes.zip
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/docs" | grep -q '<title>SwaggerUI</title>'
+
+          # Allow one retry after the global 120s throttle; never hammer the city API.
+          for attempt in 1 2; do
+            live=$(curl --fail --retry 2 --retry-all-errors --retry-delay 4 --max-time 45 --silent --show-error "$PUBLIC_URL/api/transport/live") || live='{}'
+            jq -c '{bus:{status:.bus.status,count:(.bus.vehicles|length)},tram:{status:.tram.status,count:(.tram.vehicles|length)}}' <<< "$live"
+            if jq -e '.bus.status == "available" and .tram.status == "available" and (.bus.vehicles|length > 0) and (.tram.vehicles|length > 0)' <<< "$live" >/dev/null; then
+              exit 0
+            fi
+            if [ "$attempt" = 1 ]; then sleep 125; fi
+          done
+          echo "::error::Actual GPS observations for both modes were not verified."
+          exit 1

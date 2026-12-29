@@ -7,6 +7,26 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api", "/api/*"]
-  }
+    "run_worker_first": [
+      "/api",
+      "/api/*"
+    ],
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LIVE",
+        "class_name": "WarsawLive"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "WarsawLive"
+      ]
+    }
+  ]
 }

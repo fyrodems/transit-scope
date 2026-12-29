@@ -1,0 +1,489 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "TransitScope API",
+    "version": "0.2.0"
+  },
+  "components": {
+    "schemas": {},
+    "parameters": {}
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Service health (not transport data freshness)",
+        "responses": {
+          "200": {
+            "description": "API is reachable; configuration does not imply fresh data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "transit-scope"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    },
+                    "dataStatus": {
+                      "type": "string",
+                      "enum": [
+                        "not_configured",
+                        "configured"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "service",
+                    "status",
+                    "dataStatus"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transport/live": {
+      "get": {
+        "summary": "Latest bus and tram GPS snapshots",
+        "responses": {
+          "200": {
+            "description": "Independent source status per mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "https://api.um.warszawa.pl"
+                      ]
+                    },
+                    "attribution": {
+                      "type": "string",
+                      "enum": [
+                        "Miasto Stołeczne Warszawa"
+                      ]
+                    },
+                    "bus": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "stale",
+                            "unavailable",
+                            "not_configured",
+                            "empty"
+                          ]
+                        },
+                        "retrievedAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        },
+                        "vehicles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "number": {
+                                "type": "string"
+                              },
+                              "line": {
+                                "type": "string"
+                              },
+                              "brigade": {
+                                "type": "string"
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "bus",
+                                  "tram"
+                                ]
+                              },
+                              "position": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "minItems": 2,
+                                "maxItems": 2
+                              },
+                              "observedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "line",
+                              "brigade",
+                              "mode",
+                              "position",
+                              "observedAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "retrievedAt",
+                        "vehicles"
+                      ]
+                    },
+                    "tram": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "stale",
+                            "unavailable",
+                            "not_configured",
+                            "empty"
+                          ]
+                        },
+                        "retrievedAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        },
+                        "vehicles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "number": {
+                                "type": "string"
+                              },
+                              "line": {
+                                "type": "string"
+                              },
+                              "brigade": {
+                                "type": "string"
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "bus",
+                                  "tram"
+                                ]
+                              },
+                              "position": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "minItems": 2,
+                                "maxItems": 2
+                              },
+                              "observedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "line",
+                              "brigade",
+                              "mode",
+                              "position",
+                              "observedAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "retrievedAt",
+                        "vehicles"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "attribution",
+                    "bus",
+                    "tram"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transport/network": {
+      "get": {
+        "summary": "Static network metadata, stops and route catalogue",
+        "responses": {
+          "200": {
+            "description": "Network availability and source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "stale",
+                        "not_configured",
+                        "unavailable"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "attribution": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "retrievedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "sourceCreatedAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        },
+                        "feedVersion": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "sourceTerms": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "geometryLicense": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "busGeometryDownload": {
+                          "type": "string",
+                          "enum": [
+                            "/transport/bus-shapes.zip"
+                          ]
+                        },
+                        "validFrom": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "validUntil": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "stops": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "minItems": 2,
+                                "maxItems": 2
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "position"
+                            ]
+                          }
+                        },
+                        "routes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "line": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "bus",
+                                  "tram",
+                                  "metro",
+                                  "rail",
+                                  "other"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "line",
+                              "name",
+                              "mode"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "attribution",
+                        "retrievedAt",
+                        "validFrom",
+                        "validUntil",
+                        "stops",
+                        "routes"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transport/routes/{id}": {
+      "get": {
+        "summary": "Route geometry and stops",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Route detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "bus",
+                        "tram",
+                        "metro",
+                        "rail",
+                        "other"
+                      ]
+                    },
+                    "stopIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "shapes": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "line",
+                    "name",
+                    "mode",
+                    "stopIds",
+                    "shapes"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid route identifier"
+          },
+          "404": {
+            "description": "No route data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
