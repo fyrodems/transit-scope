@@ -45,4 +45,5 @@ jobs:
         run: |
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/" | grep -q '<title>TransitScope'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/health" | jq -e '.service == "transit-scope" and .status == "ok"'
-          curl --fail --silent --show-error "$PUBLIC_URL/api/openapi.json" | jq -e '.paths["/api/health"]'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/openapi.json" | jq -e '.paths["/api/health"]'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/docs" | grep -q '<title>SwaggerUI</title>'

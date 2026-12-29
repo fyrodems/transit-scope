@@ -20,4 +20,4 @@ API: `/api/health`, `/api/openapi.json`, `/api/docs` (Swagger UI).
 
 ## Deployment
 
-The intended target is Cloudflare Workers Free with static assets. No paid plan, database or credentials are provisioned by this stage. See [deployment instructions](docs/DEPLOYMENT.md). No public demo URL is claimed until the deployment smoke check succeeds.
+The intended target is Cloudflare Workers Free with static assets. No paid plan, database or credentials are provisioned by this stage. See [deployment instructions](docs/DEPLOYMENT.md). Public Foundation shell: [TransitScope](https://transit-scope.fyrodems.workers.dev). Homepage, health, OpenAPI and Swagger UI were checked independently after deployment.

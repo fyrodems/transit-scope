@@ -1,6 +1,6 @@
 # Foundation — decisions and feasibility gate
 
-Checked 2026-12-29. Status: implementation shell; production and upstream verification are separate gates, not implied by API health.
+Checked 2026-12-29. Status: Foundation shell deployed and independently smoke-tested; upstream data verification is a separate ingestion gate, not implied by API health.
 
 ## Decisions
 
@@ -33,7 +33,7 @@ Historical evidence: the [legacy city terms](https://api.um.warszawa.pl/warunki.
 
 - Shell and health endpoint, PL/EN and light/dark, accessible navigation and explicit unavailable data states.
 - Local check suite and GitHub CI must pass before merge.
-- Public URL and smoke check require Cloudflare Free setup; until verified, Foundation is not fully complete.
+- Public URL: [TransitScope](https://transit-scope.fyrodems.workers.dev). Direct smoke checks returned HTTP 200 on homepage, health, OpenAPI and Swagger UI; see deployment evidence below.
 - Source response sampling, confirmed terms and rate limits must finish before actual ingestion. No paid services or fabricated data.
 
 ## Verification performed locally and in CI
@@ -42,3 +42,8 @@ Historical evidence: the [legacy city terms](https://api.um.warszawa.pl/warunki.
 - Local workerd failed on environment network-interface enumeration; Playwright system Chromium binary was missing and its download was blocked. CI runs E2E against real workerd rather than marking it passed locally.
 
 - PR #1 and main CI passed: six Vitest and two Playwright/axe scenarios against workerd. No Warsaw API token is needed to deploy the Foundation shell; official-source connectivity is a separate ingestion gate.
+
+## Deployment evidence
+
+- 2026-12-29: [GitHub Actions deployment run](https://github.com/fyrodems/transit-scope/actions/runs/52522121569) uploaded Worker version `5d67ccb7-9726-4fd6-9eab-9a1b683d00b8`; tests and deploy succeeded. Immediately after deploy, transient 404 responses caused the OpenAPI smoke check to fail (it lacked retries).
+- Independent HTTPS requests to `/`, `/api/health`, `/api/openapi.json`, `/api/docs` subsequently returned 200; health reports `ok` and `not_configured` data status as designed. Retry all four checks during rollout. No data ingestion, paid resources or database were provisioned by this stage.
