@@ -1,5 +1,8 @@
 """Download official city GTFS archives at build time; a failed source never invents geometry."""
 import concurrent.futures
+import csv
+import io
+import zipfile
 import datetime as dt
 import re
 from zoneinfo import ZoneInfo
@@ -22,6 +25,26 @@ def download(url, timeout=90):
             raise ValueError("Oversized source")
         return data
 
+def current_service(data, day=None):
+    """Check service for today, rather than choosing an archive by version alone."""
+    day = day or dt.datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    stamp = day.strftime("%Y%m%d")
+    weekday = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")[day.weekday()]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        def rows(name):
+            if name in archive.namelist():
+                with archive.open(name) as stream:
+                    yield from csv.DictReader(io.TextIOWrapper(stream, encoding="utf-8-sig"))
+        active = {r["service_id"] for r in rows("calendar.txt")
+                  if r["start_date"] <= stamp <= r["end_date"] and r.get(weekday) == "1"}
+        for r in rows("calendar_dates.txt"):
+            if r["date"] == stamp:
+                if r["exception_type"] == "1":
+                    active.add(r["service_id"])
+                elif r["exception_type"] == "2":
+                    active.discard(r["service_id"])
+        return bool(active)
+
 def city_import(item):
     key, city = item
     if not city["feeds"]:
@@ -40,10 +63,14 @@ def city_import(item):
                     if not url.startswith("https://otwartedane.metropoliagzm.pl/"):
                         raise ValueError("Unexpected CKAN host")
                     archive_data = download(url, timeout=40)
+                    if not current_service(archive_data):
+                        raise ValueError("Official ZIP has no active service today")
                 except Exception as exc:
                     print(f"::warning::GZM official static endpoint unavailable: {exc}; using attributed GTFS mirror", flush=True)
                     url = GZM_MIRROR
                     archive_data = download(url)
+                    if not current_service(archive_data):
+                        print("::warning::GZM mirror has no active service today; network will be marked stale", flush=True)
                     attribution.append("TransportGZM-GTFS-mirror (official ZTM archive mirror)")
             if key == "poznan":
                 try:
