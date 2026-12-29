@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import zipfile
 
 
@@ -33,10 +35,11 @@ class ImportTests(unittest.TestCase):
                     "agency.txt": "agency_timezone\nEurope/Warsaw\n",
                     "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\ns1,Test stop,52.23,21.01\n",
                     "routes.txt": "route_id,route_short_name,route_long_name,route_type\nr1,TEST,Test route,3\n",
-                    "trips.txt": "trip_id,route_id,shape_id\nt1,r1,p1\n",
-                    "stop_times.txt": "trip_id,stop_id\nt1,s1\n",
+                    "trips.txt": "trip_id,route_id,shape_id,service_id,direction_id,trip_headsign\nt1,r1,p1,svc,0,Terminal\n",
+                    "stop_times.txt": "trip_id,stop_id,stop_sequence,departure_time\nt1,s1,1,25:10:00\n",
                     "shapes.txt": "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\np1,2,52.24,21.02\np1,1,52.23,21.01\n",
-                    "calendar.txt": "start_date,end_date\n20261229,20270129\n",
+                    "calendar.txt": "service_id,start_date,end_date,monday,tuesday,wednesday,thursday,friday,saturday,sunday\nsvc,20261229,20270129,1,1,1,1,1,1,1\n",
+                    "calendar_dates.txt": "service_id,date,exception_type\nsvc,20261230,2\n",
                     "feed_info.txt": "feed_publisher_name,feed_version\nMikołaj Kuranowski,2026-12-29 00:15:13\n",
                     "attributions.txt": "organization_name\nZarząd Transportu Miejskiego w Warszawie\nMikołaj Kuranowski\nOpenStreetMap contributors ODbL\n",
                 }
@@ -47,6 +50,12 @@ class ImportTests(unittest.TestCase):
             route = network["data"]["routes"][0]
             detail = json.loads((root / f"out/routes/{route['id']}.json").read_text())
             self.assertEqual(detail["stopIds"], ["s1"])
+            self.assertEqual(network["data"]["stops"][0]["modes"], ["bus"])
+            schedule = json.loads((root / f"out/timetables/{route['id']}.json").read_text())
+            pattern = schedule["patterns"][0]
+            self.assertIn("2026-12-29", pattern["dates"])
+            self.assertNotIn("2026-12-30", pattern["dates"])
+            self.assertEqual(pattern["departures"], [[90600]])
             self.assertEqual(detail["shapes"], [[[21.01,52.23],[21.02,52.24]]])
             importer.import_gtfs(root / "test.zip", root / "licensed", "https://mkuran.pl/gtfs/warsaw.zip", ["Fixture"], True, dt.datetime(2026,12,29,tzinfo=dt.timezone.utc))
             licensed = json.loads((root / "licensed/network.json").read_text())["data"]

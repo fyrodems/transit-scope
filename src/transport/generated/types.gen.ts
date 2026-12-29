@@ -106,6 +106,7 @@ export type GetApiTransportNetworkResponses = {
                     number,
                     number
                 ];
+                modes?: Array<'bus' | 'tram' | 'metro' | 'rail' | 'other'>;
             }>;
             routes: Array<{
                 id: string;
@@ -161,3 +162,77 @@ export type GetApiTransportRoutesByIdResponses = {
 };
 
 export type GetApiTransportRoutesByIdResponse = GetApiTransportRoutesByIdResponses[keyof GetApiTransportRoutesByIdResponses];
+
+export type GetApiTransportTimetablesByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/transport/timetables/{id}';
+};
+
+export type GetApiTransportTimetablesByIdErrors = {
+    /**
+     * Invalid route identifier
+     */
+    400: unknown;
+    /**
+     * No timetable
+     */
+    404: {
+        error: string;
+    };
+};
+
+export type GetApiTransportTimetablesByIdError = GetApiTransportTimetablesByIdErrors[keyof GetApiTransportTimetablesByIdErrors];
+
+export type GetApiTransportTimetablesByIdResponses = {
+    /**
+     * GTFS scheduled departures
+     */
+    200: {
+        patterns: Array<{
+            dates: Array<string>;
+            direction: string;
+            headsign: string;
+            stopIds: Array<string>;
+            departures: Array<Array<number | null>>;
+            frequencies: Array<{
+                offsets: Array<number | null>;
+                windows: Array<[
+                    number | number | boolean,
+                    number | number | boolean,
+                    number | number | boolean,
+                    number | number | boolean
+                ]>;
+            }>;
+        }>;
+    };
+};
+
+export type GetApiTransportTimetablesByIdResponse = GetApiTransportTimetablesByIdResponses[keyof GetApiTransportTimetablesByIdResponses];
+
+export type GetApiTransportHistoryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/transport/history';
+};
+
+export type GetApiTransportHistoryResponses = {
+    /**
+     * Observed vehicle counts, null for missing or stale data
+     */
+    200: {
+        status: 'available' | 'not_configured' | 'unavailable';
+        generatedAt: string;
+        slots: Array<{
+            at: string;
+            bus: number | null;
+            tram: number | null;
+        }>;
+    };
+};
+
+export type GetApiTransportHistoryResponse = GetApiTransportHistoryResponses[keyof GetApiTransportHistoryResponses];

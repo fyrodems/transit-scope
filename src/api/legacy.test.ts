@@ -25,7 +25,7 @@ describe('Warsaw legacy normalization', () => {
   })
   it('shares and throttles upstream attempts; independent failure per mode', async () => {
     const cache = new Map<string, unknown>()
-    const storage = { get: async <T>(key: string) => cache.get(key) as T, put: async (entries: Record<string, unknown>) => { for (const [k,v] of Object.entries(entries)) cache.set(k,v) } }
+    const storage = { list: async <T>({ prefix }: { prefix: string }) => new Map([...cache].filter(([k]) => k.startsWith(prefix))) as Map<string, T>, delete: async (keys: string[]) => keys.filter(k => cache.delete(k)).length, get: async <T>(key: string) => cache.get(key) as T, put: async (entries: Record<string, unknown>) => { for (const [k,v] of Object.entries(entries)) cache.set(k,v) } }
     let ready: Promise<unknown> | undefined
     const state = { storage, blockConcurrencyWhile<T>(fn: () => Promise<T>) { const p = fn(); ready = p; return p } }
     const obj = new WarsawLive(state, { WARSAW_API_KEY: 'test-key-not-real' })
@@ -40,5 +40,13 @@ describe('Warsaw legacy normalization', () => {
     expect(JSON.stringify(await (await obj.fetch()).json())).not.toContain('test-key-not-real')
     expect(upstream).toHaveBeenCalledTimes(2)
     expect(emptyLive('not_configured').bus.vehicles).toEqual([])
+    cache.set('history:2000-01-01', [{ at: '2000-01-01T00:00:00.000Z', bus: 50, tram: 50 }])
+    const collect = () => obj.fetch(new Request('https://internal/collect'))
+    await Promise.all([collect(), collect()])
+    await collect()
+    const history = await (await obj.fetch(new Request('https://internal/history'))).json()
+    expect(history.slots).toEqual([{ at: new Date(Math.floor(Date.now() / 900000) * 900000).toISOString(), bus: 1, tram: null }])
+    expect(cache.has('history:2000-01-01')).toBe(false)
+    expect(upstream).toHaveBeenCalledTimes(2)
   })
 })

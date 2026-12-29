@@ -1,4 +1,6 @@
-import type { Feed, Live, Vehicle } from '../transport/contract'
+import type { Feed, Live, Vehicle, HistorySlot } from '../transport/contract'
+
+import { dayKey, freshCount, mergeSlot, retained, RETENTION, slotTime } from './history'
 
 const SOURCE = 'https://api.um.warszawa.pl' as const
 const ENDPOINT = SOURCE + '/api/action/busestrams_get/'
@@ -79,6 +81,8 @@ async function fetchMode(key: string, mode: Vehicle['mode'], previous: Feed): Pr
 interface Storage {
   get<T>(key: string): Promise<T | undefined>
   put(entries: Record<string, unknown>): Promise<void>
+  list<T>(options: { prefix: string }): Promise<Map<string, T>>
+  delete(keys: string[]): Promise<number>
 }
 export class WarsawLive {
   private snapshot?: Live
@@ -100,7 +104,41 @@ export class WarsawLive {
     await this.state.storage.put({ snapshot: this.snapshot })
     return this.snapshot
   }
-  async fetch() {
+  private collection?: Promise<void>
+  private async collect(now: number) {
+    const at = slotTime(now), key = dayKey(at)
+    const day = await this.state.storage.get<HistorySlot[]>(key) ?? []
+    if (!day.some(s => s.at === new Date(at).toISOString())) {
+      const sample = await (await this.liveResponse()).json() as Live
+      const measured = Date.now()
+      const slot = { at: new Date(at).toISOString(), bus: freshCount(sample.bus, measured), tram: freshCount(sample.tram, measured) }
+      await this.state.storage.put({ [key]: mergeSlot(day, slot) })
+    }
+    const days = await this.state.storage.list<HistorySlot[]>({ prefix: "history:" })
+    const expired = [...days.keys()].filter(k => k < dayKey(at - RETENTION))
+    if (expired.length) await this.state.storage.delete(expired)
+    const boundary = dayKey(at - RETENTION)
+    if (days.has(boundary)) {
+      const remaining = retained(days.get(boundary)!, now)
+      if (remaining.length) await this.state.storage.put({ [boundary]: remaining })
+      else await this.state.storage.delete([boundary])
+    }
+  }
+  async fetch(request?: Request) {
+    const path = request ? new URL(request.url).pathname : "/live"
+    if (path === "/history") {
+      const now = Date.now()
+      const days = await this.state.storage.list<HistorySlot[]>({ prefix: "history:" })
+      return Response.json({ status: this.env.WARSAW_API_KEY ? "available" : "not_configured", generatedAt: new Date(now).toISOString(), slots: retained([...days.values()].flat(), now).sort((a, b) => a.at.localeCompare(b.at)) })
+    }
+    if (path === "/collect") {
+      if (!this.collection) this.collection = this.collect(Date.now()).finally(() => { this.collection = undefined })
+      await this.collection
+      return new Response(null, { status: 204 })
+    }
+    return this.liveResponse()
+  }
+  private async liveResponse() {
     const key = this.env.WARSAW_API_KEY
     if (!key) return Response.json(emptyLive('not_configured'))
     if (this.pending) await this.pending

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import app from './index'
 
 describe('Foundation API', () => {
@@ -35,5 +35,15 @@ describe('Transport API contract', () => {
     expect(paths['/api/transport/live'].get.responses['200']).toBeDefined()
     expect(paths['/api/transport/network'].get.responses['200']).toBeDefined()
     expect(paths['/api/transport/routes/{id}'].get.responses['404']).toBeDefined()
+    expect(paths['/api/transport/timetables/{id}'].get.responses['200']).toBeDefined()
+    expect(paths['/api/transport/history'].get.responses['200']).toBeDefined()
   })
+})
+
+it('schedules a shared collector without exposing a public write endpoint', async () => {
+  const fetch = vi.fn(async () => new Response(null, { status: 204 }))
+  await app.scheduled({}, { WARSAW_API_KEY: 'test', LIVE: { idFromName: () => 'warsaw', get: () => ({ fetch }) } })
+  expect(fetch).toHaveBeenCalledWith('https://internal/collect')
+  expect((await app.request('/api/transport/collect')).status).toBe(404)
+  expect((await (await app.request('/api/transport/history')).json()).status).toBe('not_configured')
 })

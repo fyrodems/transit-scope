@@ -27,7 +27,7 @@ jobs:
       - run: npm run test:e2e
 
   source-probe:
-    if: github.event_name == 'pull_request' && github.head_ref == 'feat/transport-gis' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && (github.head_ref == 'feat/transport-gis' || github.head_ref == 'feat/product-features') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

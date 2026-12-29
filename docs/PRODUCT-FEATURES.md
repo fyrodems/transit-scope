@@ -1,0 +1,17 @@
+# Product features — stage 3
+Status: implemented; release requires green PR checks, actual GTFS validation and production smoke.
+ 
+## Scope
+- Route explorer: filters by mode/line, route geometry, stop and direction, Warsaw service date, scheduled departures, hourly counts and approximate frequency windows. GTFS calendar exceptions are honored; times beyond 24:00 refer to the selected service day. Exact frequency windows are expanded, non-exact ones are displayed separately (not fabricated departure times). No live arrival or delay prediction. Stops with no pickup are excluded from departures. Missing times are not interpolated.
+- Spatial coverage: geodesic 400/800 m circles (32 segments in WGS84, rendered in Web Mercator), filtered to stops served by the selected transport mode in the imported feed. Does not measure walking routes, accessibility, service during a particular hour, population coverage or percentage of Warsaw covered. Overlap is visual only, not summed. Source attribution and service validity remain visible.
+- History: Cloudflare Worker cron every 15 minutes requests the same globally throttled Durable Object used by the live map. Only counts of fresh distinct GPS vehicle IDs per bus/tram mode are persisted; unavailable, empty or stale feeds are null, never zero or assumed on-time. Slots use UTC, normalized to 15-minute boundaries; UI daily means and peaks are computed only from valid samples; denominators include missing slots. A 30-day window is 2,880 slots; pre-collection dates are explicitly gaps. Collection is idempotent by slot; no backfill. Cron jitter may yield a missing slot. Daily storage keys are pruned on collection, including the boundary key, and API responses always enforce retention.
+- No new cloud service, paid plan or database; uses the existing SQLite-backed Durable Object. At most 96 scheduled collection attempts/day, shared with the existing 120-second upstream throttle, so continuous total upstream requests remain capped at 1,440/day. History stores at most 31 daily keys and about 2,880 small count records; no personal data or raw GPS history. Monitor free quotas in engineering stage; no SLA. Data is lost if the existing DO is deleted.
+- GTFS static assets are rebuilt daily at 04:37 UTC by the existing deployment workflow, and imports are validated before deployment. Failed source import leaves the prior deployment intact. Community feed and legacy GPS source limitations from stage 2 still apply; retirement of legacy API requires migration, not synthetic data.
+- Added /api/transport/timetables/{id} and /api/transport/history, OpenAPI and generated client. Actual GTFS is validated in PR source probe and deploy, not committed. All tests use isolated fixtures.
+ 
+## Acceptance
+- Route filters, source schedules, straight-line radius and mode filters, analytics windows and missing data: E2E and unit tests.
+- GTFS calendar exceptions, overnight departures, source stop modes and geometry: Python tests; actual timetables checked by source probe.
+- Retention, idempotent collection, shared throttle, gap semantics and scheduled dispatch: unit tests.
+- Deployment smoke checks new timetable/history endpoints as well as previous map sources. First successful scheduled sample must be verified before claiming live collection.
+- Remaining engineering stage: performance/code splitting (current JS bundle warning), keyboard map alternatives, detailed quota/CPU monitoring, accessibility audit, and legacy API migration.

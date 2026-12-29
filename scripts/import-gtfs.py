@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import zipfile
 from zoneinfo import ZoneInfo
+from timetable import seconds, service_dates, frequency_windows, route_timetable
 
 
 def import_gtfs(archive, output, source, attribution, approved_warsaw_community=False, retrieved_at=None):
@@ -68,12 +69,15 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
                                 "name": r.get("route_long_name") or r.get("route_short_name") or r["route_id"],
                                 "mode": modes.get(r["route_type"], "other")} for r in rows("routes.txt")}
         trips = {}
+        trip_rows = collections.defaultdict(list)
+        events = collections.defaultdict(list)
         shapes_by_route = collections.defaultdict(set)
         for r in rows("trips.txt"):
             route_id = r["route_id"]
             if route_id not in routes:
                 raise ValueError("Unknown route in trips")
             trips[r["trip_id"]] = route_id
+            trip_rows[route_id].append((r["trip_id"], r))
             if r.get("shape_id"):
                 shapes_by_route[route_id].add(r["shape_id"])
         stop_ids = collections.defaultdict(set)
@@ -81,6 +85,9 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
             if r["trip_id"] not in trips or r["stop_id"] not in stops:
                 raise ValueError("Unknown trip or stop in stop_times")
             stop_ids[trips[r["trip_id"]]].add(r["stop_id"])
+            if r.get("stop_sequence"):
+                departure = r.get("departure_time") or r.get("arrival_time")
+                events[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], seconds(departure) if departure else None, r.get("pickup_type") != "1"))
         shapes = collections.defaultdict(list)
         for r in rows("shapes.txt"):
             shapes[r["shape_id"]].append((int(r["shape_pt_sequence"]), position(r, "shape_pt_lon", "shape_pt_lat")))
@@ -93,6 +100,14 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
         if not dates:
             raise ValueError("Service dates missing")
         valid_from, valid_until = (dt.datetime.strptime(d, "%Y%m%d").date().isoformat() for d in (min(dates), max(dates)))
+        stop_modes = collections.defaultdict(set)
+        for route_id, ids in stop_ids.items():
+            for stop_id in ids:
+                stop_modes[stop_id].add(routes[route_id]["mode"])
+        for stop_id, stop in stops.items():
+            stop["modes"] = sorted(stop_modes[stop_id])
+        active_dates = service_dates(rows)
+        windows = frequency_windows(rows)
         route_output = {}
         for route_id, route in routes.items():
             shape_ids = shapes_by_route[route_id]
@@ -116,6 +131,10 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
             network["data"]["busGeometryDownload"] = "/transport/bus-shapes.zip"
         output = Path(output)
         (output / "routes").mkdir(parents=True, exist_ok=True)
+        (output / "timetables").mkdir(parents=True, exist_ok=True)
+        for route_id, route in routes.items():
+            timetable = route_timetable(trip_rows[route_id], events, windows, active_dates)
+            (output / "timetables" / f"{route['id']}.json").write_text(json.dumps(timetable, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         for route_id, data in route_output.items():
             (output / "routes" / f"{route_id}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         (output / "network.json").write_text(json.dumps(network, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

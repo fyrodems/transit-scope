@@ -8,6 +8,7 @@ import OSM from 'ol/source/OSM'
 import Feature from 'ol/Feature'
 import Point from 'ol/geom/Point'
 import LineString from 'ol/geom/LineString'
+import { circular } from 'ol/geom/Polygon'
 import { fromLonLat } from 'ol/proj'
 import { Circle, Fill, Stroke, Style } from 'ol/style'
 import { defaults as controls } from 'ol/control/defaults'
@@ -22,14 +23,15 @@ const routeStyle = new Style({ stroke: new Stroke({ color: '#7953d9', width: 4 }
 type Selection = { kind: 'vehicle' | 'stop'; id: string }
 interface Props {
   vehicles: Vehicle[]; stops: Stop[]; route?: RouteDetail; stale: Set<string>
-  label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
+  coverageRadius?: number; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
 }
-export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center }: Props) {
+export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const vehicleSource = useRef(new VectorSource())
   const stopSource = useRef(new VectorSource())
   const routeSource = useRef(new VectorSource())
+  const coverageSource = useRef(new VectorSource())
   const selectRef = useRef(onSelect)
   useEffect(() => { selectRef.current = onSelect }, [onSelect])
   useEffect(() => {
@@ -39,6 +41,7 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
       controls: controls({ attributionOptions: { collapsible: false }, rotate: false }),
       layers: [
         new TileLayer({ source: new OSM({ maxZoom: 19 }) }),
+        new VectorLayer({ source: coverageSource.current, style: new Style({ fill: new Fill({ color: 'rgba(0,125,110,0.13)' }), stroke: new Stroke({ color: 'rgba(0,125,110,0.45)', width: 1 }) }) }),
         new VectorLayer({ source: routeSource.current, style: routeStyle }),
         new VectorLayer({ source: stopSource.current, style: styles.stop, minZoom: 12 }),
         new VectorLayer({ source: vehicleSource.current, style: f => f.get('style') }),
@@ -69,6 +72,11 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     source.clear(true)
     source.addFeatures(stops.map(s => { const f = new Feature({ geometry: new Point(fromLonLat(s.position)), kind: 'stop' }); f.setId(s.id); return f }))
   }, [stops])
+  useEffect(() => {
+    const source = coverageSource.current
+    source.clear(true)
+    if (coverageRadius) source.addFeatures(stops.map(s => new Feature(circular(s.position, coverageRadius, 32).transform("EPSG:4326", "EPSG:3857"))))
+  }, [stops, coverageRadius])
   useEffect(() => {
     const source = routeSource.current
     source.clear(true)
