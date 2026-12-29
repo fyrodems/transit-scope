@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -31,6 +31,6 @@ it('switches and persists language and theme', async () => {
 it('shows an honest error when the API fails', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })))
   mount()
-  expect(await screen.findByText('Unavailable')).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Unavailable'))
   expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
 })

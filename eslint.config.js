@@ -6,7 +6,7 @@ import refresh from 'eslint-plugin-react-refresh'
 import globals from 'globals'
 
 export default [
-  { ignores: ['dist', '.wrangler', 'playwright-report', 'test-results', 'node_modules', 'coverage'] },
+  { ignores: ['dist', '.wrangler', 'playwright-report', 'test-results', 'node_modules', 'coverage', 'src/transport/generated'] },
   { ...js.configs.recommended, files: ['**/*.{js,mjs}'], languageOptions: { globals: globals.node } },
   {
     files: ['**/*.{ts,tsx}'],

@@ -19,3 +19,21 @@ describe('Foundation API', () => {
     expect(await response.json()).toEqual({ error: 'not_found' })
   })
 })
+
+describe('Transport API contract', () => {
+  it('does not imply real data when bindings are missing', async () => {
+    const response = await app.request('/api/transport/live')
+    const payload = await response.json()
+    expect(payload.bus.status).toBe('not_configured')
+    expect(payload.tram.vehicles).toEqual([])
+    expect((await (await app.request('/api/transport/network')).json()).data).toBeNull()
+    expect((await app.request('/api/transport/routes/aaaaaaaaaaaaaaaaaaaaaaaa')).status).toBe(404)
+    expect((await app.request('/api/transport/routes/invalid')).status).toBe(400)
+  })
+  it('documents all transport endpoints', async () => {
+    const { paths } = await (await app.request('/api/openapi.json')).json()
+    expect(paths['/api/transport/live'].get.responses['200']).toBeDefined()
+    expect(paths['/api/transport/network'].get.responses['200']).toBeDefined()
+    expect(paths['/api/transport/routes/{id}'].get.responses['404']).toBeDefined()
+  })
+})

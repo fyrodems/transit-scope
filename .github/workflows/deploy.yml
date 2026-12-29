@@ -40,10 +40,26 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - run: npm run deploy
+      - name: Import official Warsaw stops (static)
+        env:
+          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
+        run: |
+          python3 scripts/import-legacy-stops.py || echo "::warning::Official stop feed unavailable; deploying without static stops."
+      - name: Deploy with server-side Warsaw credential
+        env:
+          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
+        run: |
+          test -n "$WARSAW_API_KEY" || { echo "::error::Missing Warsaw API secret"; exit 1; }
+          umask 077
+          secrets_file=$(mktemp)
+          trap 'rm -f "$secrets_file"' EXIT
+          node -e 'process.stdout.write(JSON.stringify({WARSAW_API_KEY: process.env.WARSAW_API_KEY}))' > "$secrets_file"
+          npm run deploy -- --secrets-file "$secrets_file"
       - name: Verify public deployment
         run: |
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/" | grep -q '<title>TransitScope'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/health" | jq -e '.service == "transit-scope" and .status == "ok"'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/openapi.json" | jq -e '.paths["/api/health"]'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/live" | jq -e '(.bus.status == "available" or .tram.status == "available") and ((.bus.vehicles | length) + (.tram.vehicles | length) > 0)'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/network" | jq -e '.status == "available" and (.data.stops | length > 0)'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/docs" | grep -q '<title>SwaggerUI</title>'

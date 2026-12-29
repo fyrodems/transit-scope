@@ -1,23 +1,62 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
+import type { TypedResponse } from 'hono'
 import { swaggerUI } from '@hono/swagger-ui'
+import { live, networkResult, routeDetail } from '../transport/contract'
+import { emptyLive, WarsawLive } from './legacy'
+export { WarsawLive }
 
-const app = new OpenAPIHono()
+type Bindings = {
+  WARSAW_API_KEY?: string
+  LIVE?: { idFromName(name: string): unknown; get(id: unknown): { fetch(url: string): Promise<Response> } }
+  ASSETS?: { fetch(request: Request): Promise<Response> }
+}
+// The DO and offline importer already normalize payloads. Stream them through
+// the CPU-limited edge without re-parsing thousands of features.
+function streamJson<T>(res: Response) {
+  return new Response(res.body, { headers: { 'Content-Type': 'application/json' } }) as Response & TypedResponse<T, 200, 'json'>
+}
+const app = new OpenAPIHono<{ Bindings: Bindings }>()
 const healthSchema = z.object({
-  service: z.literal('transit-scope'),
-  status: z.literal('ok'),
-  dataStatus: z.literal('not_configured'),
+  service: z.literal('transit-scope'), status: z.literal('ok'),
+  dataStatus: z.enum(['not_configured', 'configured']),
 })
+const response = <T extends z.ZodType>(schema: T, description: string) => ({ description, content: { 'application/json': { schema } } })
 const route = createRoute({
   method: 'get', path: '/api/health', summary: 'Service health (not transport data freshness)',
-  responses: { 200: { description: 'API is reachable; data ingestion is not configured in Foundation.', content: { 'application/json': { schema: healthSchema } } } },
+  responses: { 200: response(healthSchema, 'API is reachable; configuration does not imply fresh data.') },
 })
 app.use('/api/*', async (c, next) => {
   await next()
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Cache-Control', 'no-store')
 })
-app.openapi(route, (c) => c.json({ service: 'transit-scope', status: 'ok', dataStatus: 'not_configured' }, 200))
-app.doc('/api/openapi.json', { openapi: '3.0.0', info: { title: 'TransitScope API', version: '0.1.0' } })
+app.openapi(route, (c) => c.json({ service: 'transit-scope', status: 'ok', dataStatus: c.env?.WARSAW_API_KEY ? 'configured' : 'not_configured' }, 200))
+app.openapi(createRoute({ method: 'get', path: '/api/transport/live', summary: 'Latest bus and tram GPS snapshots', responses: { 200: response(live, 'Independent source status per mode') } }), async (c) => {
+  if (!c.env?.LIVE || !c.env.WARSAW_API_KEY) return c.json(emptyLive('not_configured'), 200)
+  try {
+    const res = await c.env.LIVE.get(c.env.LIVE.idFromName('warsaw')).fetch('https://internal/live')
+    if (!res.ok) throw new Error('snapshot unavailable')
+    return streamJson<z.infer<typeof live>>(res)
+  } catch { return c.json(emptyLive('unavailable'), 200) }
+})
+// Static GTFS is prepared outside the CPU-constrained Worker; serve normalized
+// assets without fake geometry. The importer produces deterministic route IDs.
+app.openapi(createRoute({ method: 'get', path: '/api/transport/network', summary: 'Static network metadata, stops and route catalogue', responses: { 200: response(networkResult, 'Network availability and source') } }), async (c) => {
+  if (!c.env?.ASSETS) return c.json({ status: 'not_configured' as const, data: null }, 200)
+  try {
+    const res = await c.env.ASSETS.fetch(new Request(new URL('/transport/network.json', c.req.url)))
+    if (!res.ok || !res.headers.get('content-type')?.includes('json')) return c.json({ status: 'not_configured' as const, data: null }, 200)
+    return streamJson<z.infer<typeof networkResult>>(res)
+  } catch { return c.json({ status: 'unavailable' as const, data: null }, 200) }
+})
+const error = z.object({ error: z.string() })
+app.openapi(createRoute({ method: 'get', path: '/api/transport/routes/{id}', summary: 'Route geometry and stops', request: { params: z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }) }, responses: { 200: response(routeDetail, 'Route detail'), 400: { description: 'Invalid route identifier' }, 404: response(error, 'No route data') } }), async (c) => {
+  const id = c.req.valid('param').id
+  const res = await c.env?.ASSETS?.fetch(new Request(new URL('/transport/routes/' + id + '.json', c.req.url)))
+  if (!res?.ok || !res.headers.get('content-type')?.includes('json')) return c.json({ error: 'not_found' }, 404)
+  return streamJson<z.infer<typeof routeDetail>>(res)
+})
+app.doc('/api/openapi.json', { openapi: '3.0.0', info: { title: 'TransitScope API', version: '0.2.0' } })
 app.get('/api/docs', swaggerUI({ url: '/api/openapi.json' }))
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 app.onError((_error, c) => c.json({ error: 'internal_error' }, 500))

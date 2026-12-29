@@ -19,3 +19,4 @@
   --accent: #244b4a; --accent-foreground: #a0f1df; --border: #344852; --ring: #7de1d0; --link: #9ce8dd;
 }
 body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.dark-map .ol-layer:first-child canvas { filter: invert(0.9) hue-rotate(180deg) saturate(0.65); }

@@ -1,0 +1,51 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+
+def module(name):
+    path = Path(__file__).resolve().parents[1] / (name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+class ImportTests(unittest.TestCase):
+    def test_legacy_stops(self):
+        normalize = module("import-legacy-stops").normalize
+        row = dict(zespol="1001", slupek="01", nazwa_zespolu="Test", szer_geo="52.23", dlug_geo="21.01")
+        result = normalize({"result": [{"values": [{"key": k, "value": v} for k, v in row.items()]}]})
+        self.assertEqual(result, [{"id": "1001:01", "name": "Test", "position": [21.01, 52.23]}])
+        with self.assertRaises(ValueError):
+            normalize({"result": "unauthorized"})
+
+    def test_gtfs_uses_source_shapes_and_stops(self):
+        importer = module("import-gtfs")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with zipfile.ZipFile(root / "test.zip", "w") as archive:
+                files = {
+                    "agency.txt": "agency_timezone\nEurope/Warsaw\n",
+                    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\ns1,Test stop,52.23,21.01\n",
+                    "routes.txt": "route_id,route_short_name,route_long_name,route_type\nr1,TEST,Test route,3\n",
+                    "trips.txt": "trip_id,route_id,shape_id\nt1,r1,p1\n",
+                    "stop_times.txt": "trip_id,stop_id\nt1,s1\n",
+                    "shapes.txt": "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\np1,2,52.24,21.02\np1,1,52.23,21.01\n",
+                    "calendar.txt": "start_date,end_date\n20261229,20270129\n",
+                }
+                for name, content in files.items():
+                    archive.writestr(name, content)
+            importer.import_gtfs(root / "test.zip", root / "out", "https://example.test", ["Fixture"])
+            network = json.loads((root / "out/network.json").read_text())
+            route = network["data"]["routes"][0]
+            detail = json.loads((root / f"out/routes/{route['id']}.json").read_text())
+            self.assertEqual(detail["stopIds"], ["s1"])
+            self.assertEqual(detail["shapes"], [[[21.01,52.23],[21.02,52.24]]])
+
+
+if __name__ == "__main__":
+    unittest.main()

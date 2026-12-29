@@ -16,9 +16,23 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: npm run generate:api
+      - run: git diff --exit-code -- docs/openapi.json src/transport/generated
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: python3 -m unittest discover -s scripts/tests
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  source-probe:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feat/transport-gis' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate authenticated official stop schema
+        env:
+          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
+        run: python3 scripts/import-legacy-stops.py
