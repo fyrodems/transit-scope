@@ -28,7 +28,11 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$PUBLIC_URL" || {
             echo "::error::Configure Cloudflare Free account credentials and PUBLIC_URL before deploying."; exit 1;
           }
-          case "$PUBLIC_URL" in https://transit-scope.*.workers.dev) ;; *) echo "::error::Invalid Workers URL"; exit 1;; esac
+          PUBLIC_URL="${PUBLIC_URL%/}"
+          [[ "$PUBLIC_URL" =~ ^https://transit-scope\.[a-z0-9][a-z0-9-]*\.workers\.dev$ ]] || {
+            echo "::error::Invalid Workers URL"; exit 1;
+          }
+          printf 'PUBLIC_URL=%s\n' "$PUBLIC_URL" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
