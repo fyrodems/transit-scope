@@ -13,8 +13,10 @@ import_gtfs = import_module("import-gtfs").import_gtfs
 cities = json.loads(Path("src/transport/cities.json").read_text())
 root = Path("dist/transport")
 
-def download(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "TransitScope (github.com/fyrodems/transit-scope)"}), timeout=120) as res:
+GZM_MIRROR = "https://github.com/TransportGZM-GTFS-mirror/TransportGZM-GTFS-extended-ver/releases/latest/download/TransportGZM-GTFS.zip"
+
+def download(url, timeout=90):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "TransitScope (github.com/fyrodems/transit-scope)"}), timeout=timeout) as res:
         data = res.read(150_000_001)
         if len(data) > 150_000_000:
             raise ValueError("Oversized source")
@@ -29,11 +31,20 @@ def city_import(item):
     for feed in city["feeds"]:
         try:
             url = feed["static"]
+            archive_data = None
+            attribution = [city["attribution"]]
             if key == "gzm":
-                items = json.loads(download(url))["result"]["resources"]
-                url = max((x for x in items if x["url"].lower().endswith(".zip")), key=lambda x: x["name"])["url"]
-                if not url.startswith("https://otwartedane.metropoliagzm.pl/"):
-                    raise ValueError("Unexpected CKAN host")
+                try:
+                    items = json.loads(download(url, timeout=20))["result"]["resources"]
+                    url = max((x for x in items if x["url"].lower().endswith(".zip")), key=lambda x: x["name"])["url"]
+                    if not url.startswith("https://otwartedane.metropoliagzm.pl/"):
+                        raise ValueError("Unexpected CKAN host")
+                    archive_data = download(url, timeout=40)
+                except Exception as exc:
+                    print(f"::warning::GZM official static endpoint unavailable: {exc}; using attributed GTFS mirror", flush=True)
+                    url = GZM_MIRROR
+                    archive_data = download(url)
+                    attribution.append("TransportGZM-GTFS-mirror (official ZTM archive mirror)")
             if key == "poznan":
                 try:
                     page = download("https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/").decode()
@@ -46,16 +57,17 @@ def city_import(item):
                 except Exception as exc:
                     print(f"::warning::Poznań schedule index unavailable: {exc}")
             with tempfile.NamedTemporaryFile() as archive:
-                archive.write(download(url))
+                archive.write(archive_data if archive_data is not None else download(url))
                 archive.flush()
-                import_gtfs(archive.name, out, url, [city["attribution"]], namespace=feed["id"] + ":", source_terms=city["terms"])
+                import_gtfs(archive.name, out, url, attribution, namespace=feed["id"] + ":", source_terms=city["terms"])
                 networks.append(json.loads((out / "network.json").read_text()))
         except Exception as exc:
             print(f"::warning::{key}/{feed['id']} GTFS import failed: {exc}", flush=True)
     if networks:
         result = networks[0]
         data = result["data"]
-        data["source"] = city["source"]
+        if data["source"] != GZM_MIRROR:
+            data["source"] = city["source"]
         for n in networks[1:]:
             data["stops"].extend(n["data"]["stops"])
             data["routes"].extend(n["data"]["routes"])
