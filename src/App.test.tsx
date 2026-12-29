@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 
 beforeEach(() => {
+  localStorage.clear()
   window.history.replaceState(null, '', '/')
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ service: 'transit-scope', status: 'ok', dataStatus: 'not_configured' }))))

@@ -4,7 +4,8 @@ import { Card } from '../components/ui/card'
 import { Button } from '../components/ui/button'
 import type { Language, Theme } from '../lib/preferences'
 import { copy } from '../lib/copy'
-import { getHistory, getNetwork, getRoute, getTimetable } from '../transport/client'
+import { cities, cityIds, type CityId } from '../transport/cities'
+import { getHistory, getLive, getNetwork, getRoute, getTimetable } from '../transport/client'
 import MapCanvas from '../transport/DeferredMap'
 import { FeatureList } from '../transport/FeatureList'
 import type { Network, Stop, Vehicle } from '../transport/contract'
@@ -19,21 +20,21 @@ const labels = {
 const noVehicles: Vehicle[] = []
 const noStops: Stop[] = []
 const noStale = new Set<string>()
-function useNetwork() {
-  return useQuery({ queryKey: ['network'], queryFn: ({ signal }) => getNetwork(signal), staleTime: 300_000, retry: false })
+function useNetwork(city: CityId) {
+  return useQuery({ queryKey: ['network', city], queryFn: ({ signal }) => getNetwork(signal, city), staleTime: 300_000, retry: false })
 }
 function Source({ data, language }: { data: Network; language: Language }) {
-  return <p className="mt-3 text-xs text-muted-foreground">{labels[language].source}: <a className="underline" href={data.source}>{data.attribution.join(' · ')}</a> · {data.validFrom ?? '—'} – {data.validUntil ?? '—'} · {data.sourceCreatedAt ?? data.retrievedAt}{data.sourceTerms && <> · <a className="underline" href={data.sourceTerms}>ZTM</a></>}{data.busGeometryDownload && <> · <a className="underline" href={data.busGeometryDownload}>ODbL</a></>}</p>
+  return <p className="mt-3 text-xs text-muted-foreground">{labels[language].source}: <a className="underline" href={data.source}>{data.attribution.join(' · ')}</a> · {data.validFrom ?? '—'} – {data.validUntil ?? '—'} · {data.sourceCreatedAt ?? data.retrievedAt}{data.sourceTerms && <> · <a className="underline" href={data.sourceTerms}>{language === 'pl' ? 'Warunki źródła' : 'Source terms'}</a></>}{data.busGeometryDownload && <> · <a className="underline" href={data.busGeometryDownload}>ODbL</a></>}</p>
 }
-export function RouteExplorer({ language, theme }: { language: Language; theme: Theme }) {
+export function RouteExplorer({ language, theme, city = 'warsaw' }: { language: Language; theme: Theme; city?: CityId }) {
   const t = labels[language], c = copy[language]
-  const network = useNetwork(), data = network.data?.data
+  const network = useNetwork(city), data = network.data?.data
   const [mode, setMode] = useState('all'), [search, setSearch] = useState(''), [routeId, setRoute] = useState('')
   const [stopId, setStop] = useState(''), [direction, setDirection] = useState('all'), [date, setDate] = useState(warsawDate)
   const routes = data?.routes.filter(r => (mode === 'all' || r.mode === mode) && (r.line + ' ' + r.name).toLowerCase().includes(search.toLowerCase())) ?? []
   const active = routes.some(r => r.id === routeId) ? routeId : ''
-  const route = useQuery({ queryKey: ['route', active], queryFn: ({ signal }) => getRoute(active, signal), enabled: !!active, retry: false })
-  const schedule = useQuery({ queryKey: ['timetable', active], queryFn: ({ signal }) => getTimetable(active, signal), enabled: !!active, retry: false })
+  const route = useQuery({ queryKey: ['route', city, active], queryFn: ({ signal }) => getRoute(active, signal, city), enabled: !!active, retry: false })
+  const schedule = useQuery({ queryKey: ['timetable', city, active], queryFn: ({ signal }) => getTimetable(active, signal, city), enabled: !!active, retry: false })
   const stops = useMemo(() => { const ids = new Set(route.data?.stopIds); return data?.stops.filter(s => ids.has(s.id)) ?? noStops }, [data, route.data])
   const chosen = stops.find(s => s.id === stopId)?.id ?? stops[0]?.id ?? ''
   const selectedStop = useMemo(() => stopId ? { kind: 'stop' as const, id: stopId } : undefined, [stopId])
@@ -52,7 +53,7 @@ export function RouteExplorer({ language, theme }: { language: Language; theme: 
     {!data && <p role="status">{network.isPending ? t.loading : t.noData} {!network.isPending && <Button variant="outline" onClick={() => void network.refetch()}>{c.retry}</Button>}</p>}
     {data && !routes.length && <p>{t.noMatches}</p>}
     {!active && data && routes.length > 0 && <div className="route-catalog"><h2 className="text-sm font-semibold">{language === 'pl' ? 'Wybierz linię z katalogu' : 'Choose a line from the catalogue'}</h2><div className="route-catalog-grid">{routes.map(r => <button key={r.id} className="route-catalog-item" onClick={() => { setRoute(r.id); setStop(''); setDirection('all') }}><span className={'line-number line-'+r.mode}>{r.line}</span><span className="min-w-0 text-left"><strong className="block text-sm">{t[r.mode]}</strong><span className="block text-xs text-muted-foreground truncate">{r.name}</span></span></button>)}</div></div>}
-    {active && <><div className="route-map-panel"><MapCanvas vehicles={noVehicles} stops={stops} route={route.data} stale={noStale} label={t.map} dark={theme === 'dark'} onSelect={s => setStop(s.id)} center={t.center} language={language} selected={selectedStop} /></div>
+    {active && <><div className="route-map-panel"><MapCanvas city={city} vehicles={noVehicles} stops={stops} route={route.data} stale={noStale} label={t.map} dark={theme === 'dark'} onSelect={s => setStop(s.id)} center={city === 'warsaw' ? t.center : (language === 'pl' ? 'Wycentruj ' : 'Center ') + cities[city].name} language={language} selected={selectedStop} /></div>
       {route.isError || schedule.isError ? <p role="status">{t.noData} <Button variant="outline" onClick={() => { void route.refetch(); void schedule.refetch() }}>{c.retry}</Button></p> : null}
       <p className="text-sm">{t.stopCount}: {stops.length}</p>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -71,8 +72,8 @@ export function RouteExplorer({ language, theme }: { language: Language; theme: 
     {data && <Source data={data} language={language} />}
   </Card>
 }
-export function Coverage({ language, theme }: { language: Language; theme: Theme }) {
-  const t = labels[language], c = copy[language], network = useNetwork(), data = network.data?.data
+export function Coverage({ language, theme, city = 'warsaw' }: { language: Language; theme: Theme; city?: CityId }) {
+  const t = labels[language], c = copy[language], network = useNetwork(city), data = network.data?.data
   const [radius, setRadius] = useState(400), [mode, setMode] = useState('all'), [selected, setSelected] = useState(''), [search, setSearch] = useState('')
   const selection = useMemo(() => selected ? { kind: 'stop' as const, id: selected } : undefined, [selected])
   const stops = useMemo(() => data?.stops.filter(s => mode === 'all' ? !!s.modes?.length : s.modes?.some(m => m === mode)) ?? noStops, [data, mode])
@@ -83,7 +84,7 @@ export function Coverage({ language, theme }: { language: Language; theme: Theme
     {!data ? <p role="status">{network.isPending ? t.loading : t.noData} {!network.isPending && <Button variant="outline" onClick={() => void network.refetch()}>{c.retry}</Button>}</p> : <>
       <p className="font-semibold">{t.stopCount}: {stops.length}</p>
       {!stops.length && <p>{t.noData}</p>}
-      <div className="coverage-grid"><div className="route-map-panel"><MapCanvas vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} selected={selection} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={t.center} language={language} /></div><div className="coverage-inspector">
+      <div className="coverage-grid"><div className="route-map-panel"><MapCanvas city={city} vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} selected={selection} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={city === 'warsaw' ? t.center : (language === 'pl' ? 'Wycentruj ' : 'Center ') + cities[city].name} language={language} /></div><div className="coverage-inspector">
       <label>{language === 'pl' ? 'Szukaj przystanku' : 'Find stop'}<input className={input} value={search} onChange={e => setSearch(e.target.value)} /></label>
       <FeatureList key={mode + search} items={stops.filter(s => (s.name + ' ' + s.id).toLowerCase().includes(search.toLowerCase())).map(s => ({ id: s.id, label: s.name + ' · ' + s.id }))} label={t.stop} language={language} value={selected} onSelect={setSelected} />
       {selected && <p aria-live="polite">{t.selected}: {stops.find(s => s.id === selected)?.name} · {stops.find(s => s.id === selected)?.position.join(', ')} · {radius} m</p>}
@@ -92,23 +93,42 @@ export function Coverage({ language, theme }: { language: Language; theme: Theme
     </>}
   </Card>
 }
-export function Analytics({ language }: { language: Language }) {
+export function Analytics({ language, city = 'warsaw' }: { language: Language; city?: CityId }) {
   const t = labels[language], c = copy[language]
-  const [mode, setMode] = useState<'bus' | 'tram'>('bus'), [days, setDays] = useState(7)
-  const history = useQuery({ queryKey: ['history'], queryFn: ({ signal }) => getHistory(signal), retry: false, refetchInterval: 300_000, refetchOnWindowFocus: false, staleTime: 60_000 })
+  const [mode, setMode] = useState<'bus' | 'tram' | 'other'>('bus'), [days, setDays] = useState(7)
+  const history = useQuery({ queryKey: ['history', city], queryFn: ({ signal }) => getHistory(signal, city), retry: false, refetchInterval: 300_000, refetchOnWindowFocus: false, staleTime: 60_000 })
   const rows = history.data ? dailyActivity(history.data.slots, Date.parse(history.data.generatedAt), days, mode) : []
   const valid = rows.reduce((a, r) => a + r.samples, 0), expected = rows.reduce((a, r) => a + r.expected, 0)
   const max = Math.max(1, ...rows.map(r => r.peak ?? 0))
   return <Card className="p-4 space-y-4 product-panel">
+    <CityComparison language={language} />
     <p className="text-sm text-muted-foreground">{t.historyNote}</p>
-    <div className="grid gap-3 sm:grid-cols-2"><label>{t.mode}<select className={input} value={mode} onChange={e => setMode(e.target.value as 'bus' | 'tram')}><option value="bus">{t.bus}</option><option value="tram">{t.tram}</option></select></label>
+    <div className="grid gap-3 sm:grid-cols-2"><label>{t.mode}<select className={input} value={mode} onChange={e => setMode(e.target.value as 'bus' | 'tram' | 'other')}><option value="bus">{t.bus}</option><option value="tram">{t.tram}</option>{city !== 'warsaw' && <option value="other">{t.other}</option>}</select></label>
       <label>{t.days}<select className={input} value={days} onChange={e => setDays(Number(e.target.value))}>{[1, 7, 30].map(d => <option key={d} value={d}>{d} {t.day}</option>)}</select></label></div>
     {history.isPending ? <p>{t.loading}</p> : history.isError || history.data?.status !== 'available' ? <p role="status">{t.noData} <Button variant="outline" onClick={() => void history.refetch()}>{c.retry}</Button></p> : <>
       <div className="analytics-summary"><p className="text-sm">{t.samples}</p><p className="text-2xl font-bold">{valid} / {expected} · {expected ? Math.round(valid / expected * 1000) / 10 : 0}%</p></div>
       {!valid && <p role="status">{t.gap}. {c.noHistory}</p>}
       {valid > 0 && <div className="activity-chart" aria-hidden="true">{rows.slice().reverse().map(r => <div className="activity-column" key={r.date}><div className="activity-track">{r.samples ? <div className="activity-bar" style={{height: (r.total/r.samples/max*100)+'%'}} /> : <div className="activity-gap" />}</div><span>{r.date.slice(5)}</span></div>)}</div>}
       <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">{t.observed}</caption><thead><tr><th scope="col" className="p-2">UTC</th><th scope="col" className="p-2">{t.samples}</th><th scope="col" className="p-2">{t.mean}</th><th scope="col" className="p-2">{t.peak}</th></tr></thead><tbody>{rows.map(r => <tr className="border-t border-border" key={r.date}><td className="p-2 whitespace-nowrap">{r.date}</td><td className="p-2">{r.samples}/{r.expected}</td><td className="p-2">{r.samples ? <><div className="h-2 rounded bg-muted" aria-hidden="true"><div className="h-2 rounded bg-primary" style={{ width: (r.total / r.samples / max * 100) + '%' }} /></div>{Math.round(r.total / r.samples)}</> : '—'}</td><td className="p-2">{r.peak ?? '—'}</td></tr>)}</tbody></table></div>
-      <p className="text-xs text-muted-foreground">{t.updated}: {history.data?.generatedAt} · <a className="underline" href="https://api.um.warszawa.pl">Miasto Stołeczne Warszawa</a></p>
+      <p className="text-xs text-muted-foreground">{t.updated}: {history.data?.generatedAt} · <a className="underline" href={cities[city].source}>{cities[city].attribution}</a></p>
     </>}
   </Card>
+}
+
+function CityComparison({ language }: { language: Language }) {
+  const pl = language === 'pl'
+  const comparison = useQuery({ queryKey: ['city-comparison'], queryFn: async ({signal}) => Promise.all(cityIds.map(async id => {
+    try {
+      const live = await getLive(signal, id), now = Date.now()
+      const feeds = [live.bus, live.tram, live.other].filter(f => f !== undefined)
+      const vehicles = feeds.filter(f => f.status === 'available').flatMap(f => f.vehicles).filter(v => !v.stale && now - Date.parse(v.observedAt) <= 120_000)
+      const delays = vehicles.flatMap(v => v.delaySeconds === undefined ? [] : [v.delaySeconds])
+      return {id, count: vehicles.length || null, delaySamples: delays.length, late: delays.length ? Math.round(delays.filter(d => d > 180).length / delays.length * 100) : null, partial: !!live.sourceIssues?.length || feeds.some(f=> f.status==='unavailable' || f.status==='stale')}
+    } catch { return {id, count:null, delaySamples:0, late:null, partial:true} }
+  })), enabled:false, retry:false, staleTime:120_000, refetchOnWindowFocus:false })
+  return <div className="space-y-2 border-b border-border pb-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{pl ? 'Porównanie miast · teraz' : 'City comparison · now'}</h2><Button variant="outline" aria-disabled={comparison.isFetching} onClick={() => { if (!comparison.isFetching) void comparison.refetch() }}>{comparison.isFetching ? (pl ? 'Pobieranie…' : 'Loading…') : (pl ? 'Porównaj miasta' : 'Compare cities')}</Button></div>
+    <p className="text-xs text-muted-foreground">{pl ? 'Liczba świeżych obserwacji i udział prognoz ponad 3 min. To nie jest punktualność całej sieci.' : 'Fresh observations and share of estimates over 3 min late, not whole-network punctuality.'}</p>
+    {comparison.data && <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th scope="col">{pl ? 'Miasto' : 'City'}</th><th scope="col">{pl ? 'GPS' : 'GPS'}</th><th scope="col">{pl ? 'Próbki opóźnień' : 'Delay samples'}</th><th scope="col">{pl ? '> 3 min' : '> 3 min'}</th></tr></thead><tbody>{comparison.data.map(row => <tr key={row.id} className="border-t border-border"><td className="p-2">{cities[row.id].name}{row.partial ? ' *' : ''}</td><td>{row.count ?? '—'}</td><td>{row.delaySamples || '—'}</td><td>{row.late === null ? '—' : row.late+'%'}</td></tr>)}</tbody></table><p className="text-xs text-muted-foreground">* {pl ? 'Źródło częściowe lub niedostępne' : 'Partial or unavailable source'}</p></div>}
+  </div>
 }

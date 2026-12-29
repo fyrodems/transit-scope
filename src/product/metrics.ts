@@ -24,7 +24,7 @@ export function departuresFor(patterns: Timetable['patterns'], date: string, sto
   }
   return { times: times.sort((a, b) => a.time - b.time), windows: windows.sort((a, b) => a.start - b.start) }
 }
-export function dailyActivity(slots: HistorySlot[], now: number, days: number, mode: 'bus' | 'tram') {
+export function dailyActivity(slots: HistorySlot[], now: number, days: number, mode: 'bus' | 'tram' | 'other') {
   const end = slotTime(now), start = Math.max(end - RETENTION + INTERVAL, end - days * 86_400_000 + INTERVAL)
   const byTime = new Map(slots.map(s => [Date.parse(s.at), s[mode]]))
   const daily = new Map<string, { date: string; expected: number; samples: number; total: number; peak: number | null }>()

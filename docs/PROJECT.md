@@ -1,6 +1,6 @@
 # TransitScope — approved discovery
 ## Purpose
-Public bilingual (PL/EN) portfolio application for Warsaw transport analysts and urban planners, targeting NASK frontend requirements. No authentication, admin panel, journey planner, custom design system or paid services.
+Public bilingual (PL/EN) portfolio application for Polish city transport analysts and urban planners, targeting NASK frontend requirements. No authentication, admin panel, journey planner, custom design system or paid services.
 ## Scope
 Live map of vehicles, stops and routes; route explorer with timetables and frequency; analytics with rolling 30-day history; spatial coverage at 400/800 m straight-line distance (not walking accessibility); About with sources and API docs. Real data only, explicit missing/stale states. Light/dark themes.
 ## Architecture
@@ -13,5 +13,6 @@ Before implementing ingestion, verify official Warsaw GTFS timetable and geometr
 3. Product features: route explorer, frequency, coverage, analytics, scheduled collection and 30-day retention. Acceptance: filters work, coverage methodology documented, retention tested, historical gaps visible, no invented delays.
 4. Engineering quality: keyboard and screen-reader alternatives, WCAG 2.2 AA audit (no unsupported compliance claims), unit/integration/E2E tests, map performance benchmarks before/after, security and quota checks.
 4.5. Product refinement & stabilization: map-first redesign, functional regression fixes, degraded-source usability, browser and production verification. Owner visual acceptance gates Portfolio release (see docs/PRODUCT-REFINEMENT.md).
+4.6. Multi-city data integration: Kraków default, GZM, Szczecin, Poznań, Gdańsk, Łódź and Warsaw; see docs/MULTI-CITY.md.
 5. Portfolio release: final deployment, English README, concise C4 diagram, screenshots, case study, CV summary, verified live demo.
 Each PR: tests, merge, deployment and smoke check; document blockers before claiming completion. No GitLab mirror, Jira, standalone Storybook or unnecessary infrastructure. Budget strictly PLN 0. No production SLA implied. Discovery documentation is initial commit; implementation starts with PR 1.

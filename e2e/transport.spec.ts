@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('transport layers, selection, partial outage and route details', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ts-city', 'warsaw'))
   const stamp = new Date().toISOString()
   const routeId = 'a'.repeat(24)
   await page.route('**/api/transport/live', r => r.fulfill({ json: {

@@ -9,6 +9,7 @@ import { readPreference, savePreference, type Language, type Theme } from '@/lib
 import TransportMap from '@/transport/TransportMap'
 import { Analytics, Coverage, RouteExplorer } from '@/product/ProductViews'
 import { cn } from '@/lib/utils'
+import { cities, cityIds, DEFAULT_CITY, type CityId } from '@/transport/cities'
 
 const sections = [{ key: 'map', icon: Map }, { key: 'routes', icon: Route }, { key: 'analytics', icon: ChartNoAxesCombined }, { key: 'coverage', icon: Layers3 }, { key: 'about', icon: CircleHelp }] as const
 type Section = typeof sections[number]['key']
@@ -19,6 +20,8 @@ function currentSection(): Section {
 export default function App() {
   const [language, setLanguage] = useState<Language>(() => readPreference('ts-language', ['en', 'pl'], 'en'))
   const [theme, setTheme] = useState<Theme>(() => readPreference('ts-theme', ['light', 'dark'], window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+  const [city, setCity] = useState<CityId>(() => readPreference('ts-city', cityIds, DEFAULT_CITY))
+  useEffect(() => savePreference('ts-city', city), [city])
   const [section, setSection] = useState(currentSection)
   const t = copy[language]
   useEffect(() => { document.documentElement.lang = language; savePreference('ts-language', language) }, [language])
@@ -46,7 +49,7 @@ export default function App() {
           ))}
         </nav>
         <div className="header-controls">
-          <span className="city-label"><MapPin size={15} aria-hidden="true" />{language === 'pl' ? 'Warszawa' : 'Warsaw'}</span>
+          <span className="city-label"><MapPin size={15} aria-hidden="true" /><select aria-label={language === 'pl' ? 'Miasto' : 'City'} value={city} onChange={e => setCity(e.target.value as CityId)} className="city-select">{cityIds.map(id => <option key={id} value={id}>{cities[id].name}</option>)}</select></span>
           <Button variant="ghost" aria-label={(language === 'en' ? 'PL' : 'EN') + ' — ' + t.language} onClick={() => setLanguage(language === 'en' ? 'pl' : 'en')}>{language === 'en' ? 'PL' : 'EN'}</Button>
           <Button variant="ghost" size="icon" aria-label={theme === 'light' ? t.theme : t.light} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</Button>
         </div>
@@ -66,14 +69,13 @@ export default function App() {
           {section === 'about' ? (
             <Card className="p-6 md:p-8"><h2 className="text-xl font-semibold">{t.sourceHeading}</h2><p className="mt-2 max-w-prose text-muted-foreground">{t.sourceBody}</p>
               <ul className="mt-5 grid gap-3">{[
-                [t.sourceCity, 'https://api.um.warszawa.pl'],
-                [language === 'pl' ? 'Nowy portal danych' : 'New open data portal', 'https://dane.um.warszawa.pl/pl'],
-                [t.sourceZtm, 'https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/'],
+                ...cityIds.map(id => [cities[id].name + ' · ' + cities[id].attribution, cities[id].source]),
+                [language === 'pl' ? 'Warunki wykorzystania danych' : 'Data terms', cities[city].terms],
                 [t.contract, '/api/docs'],
                 [t.project, 'https://github.com/fyrodems/transit-scope'],
               ].map(([label, url]) => <li key={url}><a className="inline-flex items-center gap-2 rounded-sm font-medium text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring" href={url}>{label}<ExternalLink size={14} aria-hidden="true" /></a></li>)}</ul>
             </Card>
-          ) : section === 'map' ? <TransportMap language={language} theme={theme} /> : section === 'routes' ? <RouteExplorer language={language} theme={theme} /> : section === 'coverage' ? <Coverage language={language} theme={theme} /> : <Analytics language={language} />}
+          ) : section === 'map' ? <TransportMap key={city} city={city} language={language} theme={theme} /> : section === 'routes' ? <RouteExplorer key={city} city={city} language={language} theme={theme} /> : section === 'coverage' ? <Coverage key={city} city={city} language={language} theme={theme} /> : <Analytics key={city} city={city} language={language} />}
       </main>
     </div>
   )

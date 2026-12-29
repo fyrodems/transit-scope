@@ -24,7 +24,7 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 export const getApiHealth = <ThrowOnError extends boolean = false>(options?: Options<GetApiHealthData, ThrowOnError>): RequestResult<GetApiHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiHealthResponses, unknown, ThrowOnError>({ url: '/api/health', ...options });
 
 /**
- * Latest bus and tram GPS snapshots
+ * Latest GPS snapshots by city
  */
 export const getApiTransportLive = <ThrowOnError extends boolean = false>(options?: Options<GetApiTransportLiveData, ThrowOnError>): RequestResult<GetApiTransportLiveResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiTransportLiveResponses, unknown, ThrowOnError>({ url: '/api/transport/live', ...options });
 

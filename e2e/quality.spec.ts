@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
 test('keyboard alternatives, bilingual axe audit and reflow with populated data', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ts-city', 'warsaw'))
   const stamp = new Date().toISOString()
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' }).format(new Date())
   const id = 'a'.repeat(24)

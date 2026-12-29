@@ -54,7 +54,26 @@
     },
     "/api/transport/live": {
       "get": {
-        "summary": "Latest bus and tram GPS snapshots",
+        "summary": "Latest GPS snapshots by city",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "krakow",
+                "gzm",
+                "szczecin",
+                "poznan",
+                "gdansk",
+                "lodz",
+                "warsaw"
+              ]
+            },
+            "required": false,
+            "name": "city",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Independent source status per mode",
@@ -65,15 +84,10 @@
                   "properties": {
                     "source": {
                       "type": "string",
-                      "enum": [
-                        "https://api.um.warszawa.pl"
-                      ]
+                      "format": "uri"
                     },
                     "attribution": {
-                      "type": "string",
-                      "enum": [
-                        "Miasto Stołeczne Warszawa"
-                      ]
+                      "type": "string"
                     },
                     "bus": {
                       "type": "object",
@@ -114,7 +128,8 @@
                                 "type": "string",
                                 "enum": [
                                   "bus",
-                                  "tram"
+                                  "tram",
+                                  "other"
                                 ]
                               },
                               "position": {
@@ -128,6 +143,22 @@
                               "observedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                              },
+                              "delaySeconds": {
+                                "type": "integer"
+                              },
+                              "nextAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "tripId": {
+                                "type": "string"
+                              },
+                              "routeId": {
+                                "type": "string"
+                              },
+                              "stale": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -187,7 +218,8 @@
                                 "type": "string",
                                 "enum": [
                                   "bus",
-                                  "tram"
+                                  "tram",
+                                  "other"
                                 ]
                               },
                               "position": {
@@ -201,6 +233,22 @@
                               "observedAt": {
                                 "type": "string",
                                 "format": "date-time"
+                              },
+                              "delaySeconds": {
+                                "type": "integer"
+                              },
+                              "nextAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "tripId": {
+                                "type": "string"
+                              },
+                              "routeId": {
+                                "type": "string"
+                              },
+                              "stale": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -220,6 +268,112 @@
                         "retrievedAt",
                         "vehicles"
                       ]
+                    },
+                    "other": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "stale",
+                            "unavailable",
+                            "not_configured",
+                            "empty"
+                          ]
+                        },
+                        "retrievedAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        },
+                        "vehicles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "number": {
+                                "type": "string"
+                              },
+                              "line": {
+                                "type": "string"
+                              },
+                              "brigade": {
+                                "type": "string"
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "bus",
+                                  "tram",
+                                  "other"
+                                ]
+                              },
+                              "position": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "minItems": 2,
+                                "maxItems": 2
+                              },
+                              "observedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "delaySeconds": {
+                                "type": "integer"
+                              },
+                              "nextAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "tripId": {
+                                "type": "string"
+                              },
+                              "routeId": {
+                                "type": "string"
+                              },
+                              "stale": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "line",
+                              "brigade",
+                              "mode",
+                              "position",
+                              "observedAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "retrievedAt",
+                        "vehicles"
+                      ]
+                    },
+                    "alerts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sourceIssues": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "cancelledTrips": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   },
                   "required": [
@@ -238,6 +392,25 @@
     "/api/transport/network": {
       "get": {
         "summary": "Static network metadata, stops and route catalogue",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "krakow",
+                "gzm",
+                "szczecin",
+                "poznan",
+                "gdansk",
+                "lodz",
+                "warsaw"
+              ]
+            },
+            "required": false,
+            "name": "city",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Network availability and source",
@@ -412,6 +585,23 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "krakow",
+                "gzm",
+                "szczecin",
+                "poznan",
+                "gdansk",
+                "lodz",
+                "warsaw"
+              ]
+            },
+            "required": false,
+            "name": "city",
+            "in": "query"
           }
         ],
         "responses": {
@@ -510,6 +700,23 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "krakow",
+                "gzm",
+                "szczecin",
+                "poznan",
+                "gdansk",
+                "lodz",
+                "warsaw"
+              ]
+            },
+            "required": false,
+            "name": "city",
+            "in": "query"
           }
         ],
         "responses": {
@@ -642,6 +849,25 @@
     "/api/transport/history": {
       "get": {
         "summary": "Rolling 30-day observed GPS activity, 15-minute slots (UTC)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "krakow",
+                "gzm",
+                "szczecin",
+                "poznan",
+                "gdansk",
+                "lodz",
+                "warsaw"
+              ]
+            },
+            "required": false,
+            "name": "city",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Observed vehicle counts, null for missing or stale data",
@@ -677,6 +903,11 @@
                             "minimum": 0
                           },
                           "tram": {
+                            "type": "integer",
+                            "nullable": true,
+                            "minimum": 0
+                          },
+                          "other": {
                             "type": "integer",
                             "nullable": true,
                             "minimum": 0
