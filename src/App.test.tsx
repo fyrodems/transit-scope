@@ -20,7 +20,7 @@ it('shows explicit missing data and actual API status', async () => {
 it('switches and persists language and theme', async () => {
   mount()
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'Change language to Polish' }))
+  await user.click(screen.getByRole('button', { name: 'PL — Change language to Polish' }))
   expect(screen.getByRole('heading', { name: 'Mapa transportu na żywo' })).toBeVisible()
   expect(document.documentElement.lang).toBe('pl')
   await user.click(screen.getByRole('button', { name: 'Włącz ciemny motyw' }))

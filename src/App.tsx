@@ -49,7 +49,7 @@ export default function App() {
         <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-5 py-3 md:px-8">
           <span className="flex items-center gap-2 text-sm text-muted-foreground"><MapPin size={16} aria-hidden="true" />{t.workspace}</span>
           <div className="flex gap-2">
-            <Button variant="outline" aria-label={t.language} onClick={() => setLanguage(language === 'en' ? 'pl' : 'en')}>{language === 'en' ? 'PL' : 'EN'}</Button>
+            <Button variant="outline" aria-label={(language === 'en' ? 'PL' : 'EN') + ' — ' + t.language} onClick={() => setLanguage(language === 'en' ? 'pl' : 'en')}>{language === 'en' ? 'PL' : 'EN'}</Button>
             <Button variant="outline" size="icon" aria-label={theme === 'light' ? t.theme : t.light} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</Button>
           </div>
         </header>

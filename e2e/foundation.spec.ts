@@ -8,7 +8,7 @@ test('shell and endpoint work; locale and theme persist', async ({ page, request
   await expect(page.getByText('Available', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Coverage' }).click()
   await expect(page.getByText('Straight-line distances are not a measure of walking accessibility.')).toBeVisible()
-  await page.getByRole('button', { name: 'Change language to Polish' }).click()
+  await page.getByRole('button', { name: 'PL — Change language to Polish' }).click()
   await page.getByRole('button', { name: 'Włącz ciemny motyw' }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Pokrycie przestrzenne' })).toBeVisible()
