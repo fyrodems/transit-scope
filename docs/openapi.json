@@ -322,6 +322,19 @@
                                 },
                                 "minItems": 2,
                                 "maxItems": 2
+                              },
+                              "modes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "bus",
+                                    "tram",
+                                    "metro",
+                                    "rail",
+                                    "other"
+                                  ]
+                                }
                               }
                             },
                             "required": [
@@ -477,6 +490,210 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transport/timetables/{id}": {
+      "get": {
+        "summary": "Service-day timetables and frequency windows",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GTFS scheduled departures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "patterns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "dates": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "direction": {
+                            "type": "string"
+                          },
+                          "headsign": {
+                            "type": "string"
+                          },
+                          "stopIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "departures": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "frequencies": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "offsets": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "nullable": true
+                                  }
+                                },
+                                "windows": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "exclusiveMinimum": true
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    },
+                                    "minItems": 4,
+                                    "maxItems": 4
+                                  }
+                                }
+                              },
+                              "required": [
+                                "offsets",
+                                "windows"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "dates",
+                          "direction",
+                          "headsign",
+                          "stopIds",
+                          "departures",
+                          "frequencies"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "patterns"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid route identifier"
+          },
+          "404": {
+            "description": "No timetable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transport/history": {
+      "get": {
+        "summary": "Rolling 30-day observed GPS activity, 15-minute slots (UTC)",
+        "responses": {
+          "200": {
+            "description": "Observed vehicle counts, null for missing or stale data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "not_configured",
+                        "unavailable"
+                      ]
+                    },
+                    "generatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "slots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "bus": {
+                            "type": "integer",
+                            "nullable": true,
+                            "minimum": 0
+                          },
+                          "tram": {
+                            "type": "integer",
+                            "nullable": true,
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "bus",
+                          "tram"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "generatedAt",
+                    "slots"
                   ]
                 }
               }

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetApiHealthData, GetApiHealthResponses, GetApiTransportLiveData, GetApiTransportLiveResponses, GetApiTransportNetworkData, GetApiTransportNetworkResponses, GetApiTransportRoutesByIdData, GetApiTransportRoutesByIdErrors, GetApiTransportRoutesByIdResponses } from './types.gen';
+import type { GetApiHealthData, GetApiHealthResponses, GetApiTransportHistoryData, GetApiTransportHistoryResponses, GetApiTransportLiveData, GetApiTransportLiveResponses, GetApiTransportNetworkData, GetApiTransportNetworkResponses, GetApiTransportRoutesByIdData, GetApiTransportRoutesByIdErrors, GetApiTransportRoutesByIdResponses, GetApiTransportTimetablesByIdData, GetApiTransportTimetablesByIdErrors, GetApiTransportTimetablesByIdResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -37,3 +37,13 @@ export const getApiTransportNetwork = <ThrowOnError extends boolean = false>(opt
  * Route geometry and stops
  */
 export const getApiTransportRoutesById = <ThrowOnError extends boolean = false>(options: Options<GetApiTransportRoutesByIdData, ThrowOnError>): RequestResult<GetApiTransportRoutesByIdResponses, GetApiTransportRoutesByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiTransportRoutesByIdResponses, GetApiTransportRoutesByIdErrors, ThrowOnError>({ url: '/api/transport/routes/{id}', ...options });
+
+/**
+ * Service-day timetables and frequency windows
+ */
+export const getApiTransportTimetablesById = <ThrowOnError extends boolean = false>(options: Options<GetApiTransportTimetablesByIdData, ThrowOnError>): RequestResult<GetApiTransportTimetablesByIdResponses, GetApiTransportTimetablesByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiTransportTimetablesByIdResponses, GetApiTransportTimetablesByIdErrors, ThrowOnError>({ url: '/api/transport/timetables/{id}', ...options });
+
+/**
+ * Rolling 30-day observed GPS activity, 15-minute slots (UTC)
+ */
+export const getApiTransportHistory = <ThrowOnError extends boolean = false>(options?: Options<GetApiTransportHistoryData, ThrowOnError>): RequestResult<GetApiTransportHistoryResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetApiTransportHistoryResponses, unknown, ThrowOnError>({ url: '/api/transport/history', ...options });

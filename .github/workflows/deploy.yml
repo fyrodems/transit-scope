@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "37 4 * * *"
 permissions:
   contents: read
 concurrency:
@@ -61,6 +63,8 @@ jobs:
           jq -e '.status == "available" and (.data.stops | length > 1000) and (.data.routes | length > 100) and (.data.sourceCreatedAt != null)' <<< "$network"
           route_id=$(jq -r '[.data.routes[] | select(.mode == "bus")][0].id' <<< "$network")
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/routes/$route_id" | jq -e '(.shapes | length > 0) and (.stopIds | length > 0)'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/timetables/$route_id" | jq -e '(.patterns | length > 0)'
+          curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/transport/history" | jq -e '.status == "available" and (.slots | type == "array")'
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/transport/bus-shapes.zip" -o /tmp/bus-shapes.zip
           unzip -tq /tmp/bus-shapes.zip
           curl --fail --retry 5 --retry-all-errors --retry-delay 4 --silent --show-error "$PUBLIC_URL/api/docs" | grep -q '<title>SwaggerUI</title>'

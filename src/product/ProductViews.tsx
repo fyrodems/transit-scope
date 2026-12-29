@@ -1,0 +1,107 @@
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Card } from '../components/ui/card'
+import { Button } from '../components/ui/button'
+import type { Language, Theme } from '../lib/preferences'
+import { copy } from '../lib/copy'
+import { getHistory, getNetwork, getRoute, getTimetable } from '../transport/client'
+import MapCanvas from '../transport/MapCanvas'
+import type { Network, Stop, Vehicle } from '../transport/contract'
+import { clock, dailyActivity, departuresFor, warsawDate } from './metrics'
+
+const input = 'mt-1 w-full rounded-md border border-border bg-card p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
+const modes = ['bus', 'tram', 'metro', 'rail', 'other'] as const
+const labels = {
+  en: { all: 'All modes', bus: 'Bus', tram: 'Tram', metro: 'Metro', rail: 'Rail', other: 'Other', search: 'Search lines', choose: 'Select route', mode: 'Mode', stop: 'Stop', direction: 'Direction', both: 'All directions', date: 'Service date (Warsaw)', noData: 'No data available', loading: 'Loading…', noDepartures: 'No scheduled departures for this selection.', scheduled: 'Scheduled departures', windows: 'Frequency-based service (approximate)', perHour: 'Scheduled departures per hour', headsign: 'Destination', time: 'Departure', headway: 'Headway', stopCount: 'Served stops', scheduleNote: 'GTFS service-day times can exceed 24:00. Scheduled times are not live predictions. Frequency windows without exact times are shown separately.', source: 'Source', stale: 'Selected date outside available timetable validity.', map: 'Route and stops', center: 'Center Warsaw', radius: 'Distance', coverageMap: 'Stop coverage map', coverageInfo: 'Geodesic buffers around served stop points; overlapping areas are not counted as separate covered areas. No city-area or population percentage is inferred.', days: 'Window', day: 'days', samples: 'Valid samples / expected', mean: 'Mean observed vehicles', peak: 'Peak observed vehicles', historyNote: 'UTC, one sample every 15 minutes. Missing or stale GPS is not zero. Counts are fresh observations, not fleet size, delays or punctuality.', gap: 'No valid observations', updated: 'Updated', selected: 'Selected stop', observed: 'Observed activity', noMatches: 'No matching routes' },
+  pl: { all: 'Wszystkie środki', bus: 'Autobus', tram: 'Tramwaj', metro: 'Metro', rail: 'Kolej', other: 'Inne', search: 'Szukaj linii', choose: 'Wybierz trasę', mode: 'Środek transportu', stop: 'Przystanek', direction: 'Kierunek', both: 'Wszystkie kierunki', date: 'Dzień kursowania (Warszawa)', noData: 'Brak dostępnych danych', loading: 'Wczytywanie…', noDepartures: 'Brak rozkładowych odjazdów dla wybranych filtrów.', scheduled: 'Rozkładowe odjazdy', windows: 'Kursowanie wg częstotliwości (orientacyjne)', perHour: 'Rozkładowe odjazdy na godzinę', headsign: 'Kierunek docelowy', time: 'Odjazd', headway: 'Odstęp', stopCount: 'Obsługiwane przystanki', scheduleNote: 'Czas doby rozkładowej GTFS może przekraczać 24:00. Rozkład nie jest prognozą live. Okna kursowania bez dokładnej godziny pokazujemy osobno.', source: 'Źródło', stale: 'Wybrana data poza okresem obowiązywania rozkładu.', map: 'Trasa i przystanki', center: 'Wycentruj Warszawę', radius: 'Odległość', coverageMap: 'Mapa pokrycia przystanków', coverageInfo: 'Bufory geodezyjne wokół obsługiwanych przystanków; obszary nakładają się. Nie wyliczamy udziału powierzchni miasta ani populacji.', days: 'Okno', day: 'dni', samples: 'Poprawne próbki / oczekiwane', mean: 'Średnia obserwowanych pojazdów', peak: 'Maksimum obserwowanych pojazdów', historyNote: 'UTC, jedna próbka co 15 minut. Brak lub nieaktualny GPS to nie zero. Liczby oznaczają świeże obserwacje, nie wielkość floty, opóźnienia ani punktualność.', gap: 'Brak poprawnych obserwacji', updated: 'Aktualizacja', selected: 'Wybrany przystanek', observed: 'Obserwowana aktywność', noMatches: 'Brak pasujących tras' },
+}
+const noVehicles: Vehicle[] = []
+const noStops: Stop[] = []
+const noStale = new Set<string>()
+function useNetwork() {
+  return useQuery({ queryKey: ['network'], queryFn: ({ signal }) => getNetwork(signal), staleTime: 300_000, retry: false })
+}
+function Source({ data, language }: { data: Network; language: Language }) {
+  return <p className="mt-3 text-xs text-muted-foreground">{labels[language].source}: <a className="underline" href={data.source}>{data.attribution.join(' · ')}</a> · {data.validFrom ?? '—'} – {data.validUntil ?? '—'} · {data.sourceCreatedAt ?? data.retrievedAt}{data.sourceTerms && <> · <a className="underline" href={data.sourceTerms}>ZTM</a></>}{data.busGeometryDownload && <> · <a className="underline" href={data.busGeometryDownload}>ODbL</a></>}</p>
+}
+export function RouteExplorer({ language, theme }: { language: Language; theme: Theme }) {
+  const t = labels[language], c = copy[language]
+  const network = useNetwork(), data = network.data?.data
+  const [mode, setMode] = useState('all'), [search, setSearch] = useState(''), [routeId, setRoute] = useState('')
+  const [stopId, setStop] = useState(''), [direction, setDirection] = useState('all'), [date, setDate] = useState(warsawDate)
+  const routes = data?.routes.filter(r => (mode === 'all' || r.mode === mode) && (r.line + ' ' + r.name).toLowerCase().includes(search.toLowerCase())) ?? []
+  const active = routes.some(r => r.id === routeId) ? routeId : ''
+  const route = useQuery({ queryKey: ['route', active], queryFn: ({ signal }) => getRoute(active, signal), enabled: !!active, retry: false })
+  const schedule = useQuery({ queryKey: ['timetable', active], queryFn: ({ signal }) => getTimetable(active, signal), enabled: !!active, retry: false })
+  const stops = useMemo(() => { const ids = new Set(route.data?.stopIds); return data?.stops.filter(s => ids.has(s.id)) ?? noStops }, [data, route.data])
+  const chosen = stops.find(s => s.id === stopId)?.id ?? stops[0]?.id ?? ''
+  const valid = !!data?.validFrom && !!data.validUntil && date >= data.validFrom && date <= data.validUntil
+  const patterns = schedule.data?.patterns ?? []
+  const directions = [...new Set(patterns.map(p => p.direction))]
+  const result = valid ? departuresFor(patterns, date, chosen, direction) : { times: [], windows: [] }
+  const hours = new Map<number, number>()
+  for (const d of result.times) { const hour = Math.floor(d.time / 3600); hours.set(hour, (hours.get(hour) ?? 0) + 1) }
+  return <Card className="p-4 space-y-4">
+    <div className="grid gap-3 sm:grid-cols-3">
+      <label>{t.mode}<select className={input} value={mode} onChange={e => setMode(e.target.value)}><option value="all">{t.all}</option>{modes.map(m => <option key={m} value={m}>{t[m]}</option>)}</select></label>
+      <label>{t.search}<input className={input} value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <label>{t.choose}<select className={input} value={active} onChange={e => { setRoute(e.target.value); setStop(''); setDirection('all') }}><option value="">{t.choose}</option>{routes.map(r => <option key={r.id} value={r.id}>{r.line} · {r.name}</option>)}</select></label>
+    </div>
+    {!data && <p role="status">{network.isPending ? t.loading : t.noData} {!network.isPending && <Button variant="outline" onClick={() => void network.refetch()}>{c.retry}</Button>}</p>}
+    {data && !routes.length && <p>{t.noMatches}</p>}
+    {active && <><MapCanvas vehicles={noVehicles} stops={stops} route={route.data} stale={noStale} label={t.map} dark={theme === 'dark'} onSelect={s => setStop(s.id)} center={t.center} />
+      {route.isError || schedule.isError ? <p role="status">{t.noData} <Button variant="outline" onClick={() => { void route.refetch(); void schedule.refetch() }}>{c.retry}</Button></p> : null}
+      <p className="text-sm">{t.stopCount}: {stops.length}</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label>{t.stop}<select className={input} value={chosen} onChange={e => setStop(e.target.value)}>{stops.map(s => <option key={s.id} value={s.id}>{s.name} · {s.id}</option>)}</select></label>
+        <label>{t.direction}<select className={input} value={direction} onChange={e => setDirection(e.target.value)}><option value="all">{t.both}</option>{directions.map(d => <option key={d} value={d}>{d === '' ? '—' : d}</option>)}</select></label>
+        <label>{t.date}<input className={input} type="date" min={data?.validFrom ?? undefined} max={data?.validUntil ?? undefined} value={date} onChange={e => setDate(e.target.value)} /></label>
+      </div>
+      <p className="text-sm text-muted-foreground">{t.scheduleNote}</p>
+      {schedule.isPending ? <p>{t.loading}</p> : !valid ? <p role="status">{t.stale}</p> : schedule.data && <>
+        {!result.times.length && !result.windows.length && <p role="status">{t.noDepartures}</p>}
+        {!!hours.size && <div><h2 className="font-semibold">{t.perHour}</h2><div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6 mt-2">{[...hours].map(([h, count]) => <div key={h} className="rounded bg-muted p-2 text-sm"><span>{clock(h * 3600)}</span><strong className="block text-lg">{count}</strong></div>)}</div></div>}
+        {!!result.times.length && <div><h2 className="font-semibold">{t.scheduled} ({result.times.length})</h2><div className="max-h-80 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">{t.time}</th><th>{t.headsign}</th></tr></thead><tbody>{result.times.map((d, i) => <tr key={i} className="border-t border-border"><td className="p-2 tabular-nums">{clock(d.time)}</td><td>{d.headsign || '—'}</td></tr>)}</tbody></table></div></div>}
+        {!!result.windows.length && <div><h2 className="font-semibold">{t.windows}</h2><ul className="mt-2 space-y-1 text-sm">{result.windows.map((w, i) => <li key={i}>{clock(w.start)}–{clock(w.end)} · {t.headway}: {Math.round(w.headway / 60 * 10) / 10} min · {w.headsign}</li>)}</ul></div>}
+      </>}
+    </>}
+    {data && <Source data={data} language={language} />}
+  </Card>
+}
+export function Coverage({ language, theme }: { language: Language; theme: Theme }) {
+  const t = labels[language], c = copy[language], network = useNetwork(), data = network.data?.data
+  const [radius, setRadius] = useState(400), [mode, setMode] = useState('all'), [selected, setSelected] = useState('')
+  const stops = useMemo(() => data?.stops.filter(s => mode === 'all' ? !!s.modes?.length : s.modes?.some(m => m === mode)) ?? noStops, [data, mode])
+  return <Card className="p-4 space-y-3">
+    <p>{c.coverageNote}</p><p className="text-sm text-muted-foreground">{t.coverageInfo}</p>
+    <div className="grid gap-3 sm:grid-cols-2"><label>{t.radius}<select className={input} value={radius} onChange={e => setRadius(Number(e.target.value))}><option value={400}>400 m</option><option value={800}>800 m</option></select></label>
+      <label>{t.mode}<select className={input} value={mode} onChange={e => { setMode(e.target.value); setSelected('') }}><option value="all">{t.all}</option>{modes.map(m => <option key={m} value={m}>{t[m]}</option>)}</select></label></div>
+    {!data ? <p role="status">{network.isPending ? t.loading : t.noData} {!network.isPending && <Button variant="outline" onClick={() => void network.refetch()}>{c.retry}</Button>}</p> : <>
+      <p className="font-semibold">{t.stopCount}: {stops.length}</p>
+      {!stops.length && <p>{t.noData}</p>}
+      <MapCanvas vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={t.center} />
+      {selected && <p>{t.selected}: {stops.find(s => s.id === selected)?.name}</p>}
+      {data.validUntil && data.validUntil < warsawDate() && <p role="status">{t.stale}</p>}
+      <Source data={data} language={language} />
+    </>}
+  </Card>
+}
+export function Analytics({ language }: { language: Language }) {
+  const t = labels[language], c = copy[language]
+  const [mode, setMode] = useState<'bus' | 'tram'>('bus'), [days, setDays] = useState(7)
+  const history = useQuery({ queryKey: ['history'], queryFn: ({ signal }) => getHistory(signal), retry: false, refetchInterval: 300_000 })
+  const rows = history.data ? dailyActivity(history.data.slots, Date.parse(history.data.generatedAt), days, mode) : []
+  const valid = rows.reduce((a, r) => a + r.samples, 0), expected = rows.reduce((a, r) => a + r.expected, 0)
+  const max = Math.max(1, ...rows.map(r => r.peak ?? 0))
+  return <Card className="p-4 space-y-4">
+    <p className="text-sm text-muted-foreground">{t.historyNote}</p>
+    <div className="grid gap-3 sm:grid-cols-2"><label>{t.mode}<select className={input} value={mode} onChange={e => setMode(e.target.value as 'bus' | 'tram')}><option value="bus">{t.bus}</option><option value="tram">{t.tram}</option></select></label>
+      <label>{t.days}<select className={input} value={days} onChange={e => setDays(Number(e.target.value))}>{[1, 7, 30].map(d => <option key={d} value={d}>{d} {t.day}</option>)}</select></label></div>
+    {history.isPending ? <p>{t.loading}</p> : history.isError || history.data?.status !== 'available' ? <p role="status">{t.noData} <Button variant="outline" onClick={() => void history.refetch()}>{c.retry}</Button></p> : <>
+      <div className="rounded bg-muted p-3"><p className="text-sm">{t.samples}</p><p className="text-2xl font-bold">{valid} / {expected} · {expected ? Math.round(valid / expected * 1000) / 10 : 0}%</p></div>
+      {!valid && <p role="status">{t.gap}. {c.noHistory}</p>}
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">UTC</th><th className="p-2">{t.samples}</th><th className="p-2">{t.mean}</th><th className="p-2">{t.peak}</th></tr></thead><tbody>{rows.map(r => <tr className="border-t border-border" key={r.date}><td className="p-2 whitespace-nowrap">{r.date}</td><td className="p-2">{r.samples}/{r.expected}</td><td className="p-2">{r.samples ? <><div className="h-2 rounded bg-muted" aria-hidden="true"><div className="h-2 rounded bg-primary" style={{ width: (r.total / r.samples / max * 100) + '%' }} /></div>{Math.round(r.total / r.samples)}</> : '—'}</td><td className="p-2">{r.peak ?? '—'}</td></tr>)}</tbody></table></div>
+      <p className="text-xs text-muted-foreground">{t.updated}: {history.data?.generatedAt} · <a className="underline" href="https://api.um.warszawa.pl">Miasto Stołeczne Warszawa</a></p>
+    </>}
+  </Card>
+}

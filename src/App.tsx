@@ -7,6 +7,7 @@ import { copy } from '@/lib/copy'
 import { fetchHealth } from '@/lib/api'
 import { readPreference, savePreference, type Language, type Theme } from '@/lib/preferences'
 import TransportMap from '@/transport/TransportMap'
+import { Analytics, Coverage, RouteExplorer } from '@/product/ProductViews'
 import { cn } from '@/lib/utils'
 
 const sections = [{ key: 'map', icon: Map }, { key: 'routes', icon: Route }, { key: 'analytics', icon: ChartNoAxesCombined }, { key: 'coverage', icon: Layers3 }, { key: 'about', icon: CircleHelp }] as const
@@ -29,7 +30,6 @@ export default function App() {
   }, [])
   const health = useQuery({ queryKey: ['health'], queryFn: ({ signal }) => fetchHealth(signal), retry: false, staleTime: 60_000, refetchOnWindowFocus: false })
   const status = health.isPending ? t.checking : health.isError ? t.offline : t.online
-  const Icon = sections.find(({ key }) => key === section)!.icon
   return (
     <div className="min-h-dvh bg-background text-foreground md:grid md:grid-cols-[244px_1fr]">
       <a href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus() }} className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-4">{t.skip}</a>
@@ -77,15 +77,7 @@ export default function App() {
                 [t.project, 'https://github.com/fyrodems/transit-scope'],
               ].map(([label, url]) => <li key={url}><a className="inline-flex items-center gap-2 rounded-sm font-medium text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring" href={url}>{label}<ExternalLink size={14} aria-hidden="true" /></a></li>)}</ul>
             </Card>
-          ) : section === 'map' ? <TransportMap language={language} theme={theme} /> : (
-            <Card className="grid min-h-[380px] place-items-center p-8 text-center md:min-h-[470px]">
-              <div className="max-w-md"><div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-accent text-accent-foreground"><Icon size={30} aria-hidden="true" /></div>
-                <h2 className="text-xl font-semibold">{t.unavailable}</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">{t.unavailableBody}</p>
-                {section === 'coverage' && <p className="mt-3 text-sm text-muted-foreground">{t.coverageNote}</p>}
-                {section === 'analytics' && <p className="mt-3 text-sm text-muted-foreground">{t.noHistory}</p>}
-              </div>
-            </Card>
-          )}
+          ) : section === 'map' ? <TransportMap language={language} theme={theme} /> : section === 'routes' ? <RouteExplorer language={language} theme={theme} /> : section === 'coverage' ? <Coverage language={language} theme={theme} /> : <Analytics language={language} />}
         </main>
       </div>
     </div>

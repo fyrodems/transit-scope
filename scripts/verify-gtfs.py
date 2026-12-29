@@ -15,13 +15,22 @@ assert len({s["id"] for s in data["stops"]}) == len(data["stops"])
 assert len({r["id"] for r in data["routes"]}) == len(data["routes"])
 stops = {s["id"] for s in data["stops"]}
 counts = {}
+schedules = 0
 for summary in data["routes"]:
     detail = json.loads((root / "routes" / f"{summary['id']}.json").read_text())
     assert detail["id"] == summary["id"]
     assert set(detail["stopIds"]).issubset(stops)
+    schedule = json.loads((root / "timetables" / f"{summary['id']}.json").read_text())
+    for pattern in schedule["patterns"]:
+        assert pattern["dates"] and set(pattern["stopIds"]).issubset(stops)
+        assert all(len(d) == len(pattern["stopIds"]) for d in pattern["departures"])
+        assert all(len(f["offsets"]) == len(pattern["stopIds"]) for f in pattern["frequencies"])
+    if schedule["patterns"]:
+        schedules += 1
     if detail["shapes"]:
         counts[detail["mode"]] = counts.get(detail["mode"], 0) + 1
         assert all(len(shape) >= 2 for shape in detail["shapes"])
+assert schedules > 100, "Missing real timetables"
 assert counts.get("bus", 0) > 50 and counts.get("tram", 0) > 5
 with zipfile.ZipFile(root / "bus-shapes.zip") as archive:
     assert archive.testzip() is None

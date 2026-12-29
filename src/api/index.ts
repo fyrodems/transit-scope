@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { TypedResponse } from 'hono'
 import { swaggerUI } from '@hono/swagger-ui'
-import { live, networkResult, routeDetail } from '../transport/contract.ts'
+import { live, networkResult, routeDetail, timetable, history } from '../transport/contract.ts'
 import { emptyLive, WarsawLive } from './legacy.ts'
 export { WarsawLive }
 
@@ -56,8 +56,28 @@ app.openapi(createRoute({ method: 'get', path: '/api/transport/routes/{id}', sum
   if (!res?.ok || !res.headers.get('content-type')?.includes('json')) return c.json({ error: 'not_found' }, 404)
   return streamJson<z.infer<typeof routeDetail>>(res)
 })
+app.openapi(createRoute({ method: 'get', path: '/api/transport/timetables/{id}', summary: 'Service-day timetables and frequency windows', request: { params: z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }) }, responses: { 200: response(timetable, 'GTFS scheduled departures'), 400: { description: 'Invalid route identifier' }, 404: response(error, 'No timetable') } }), async (c) => {
+  const res = await c.env?.ASSETS?.fetch(new Request(new URL('/transport/timetables/' + c.req.valid('param').id + '.json', c.req.url)))
+  if (!res?.ok || !res.headers.get('content-type')?.includes('json')) return c.json({ error: 'not_found' }, 404)
+  return streamJson<z.infer<typeof timetable>>(res)
+})
+app.openapi(createRoute({ method: 'get', path: '/api/transport/history', summary: 'Rolling 30-day observed GPS activity, 15-minute slots (UTC)', responses: { 200: response(history, 'Observed vehicle counts, null for missing or stale data') } }), async (c) => {
+  const empty = { generatedAt: new Date().toISOString(), slots: [] }
+  if (!c.env?.LIVE || !c.env.WARSAW_API_KEY) return c.json({ ...empty, status: 'not_configured' as const }, 200)
+  try {
+    const res = await c.env.LIVE.get(c.env.LIVE.idFromName('warsaw')).fetch('https://internal/history')
+    if (!res.ok) throw new Error('history unavailable')
+    return streamJson<z.infer<typeof history>>(res)
+  } catch { return c.json({ ...empty, status: 'unavailable' as const }, 200) }
+})
 app.doc('/api/openapi.json', { openapi: '3.0.0', info: { title: 'TransitScope API', version: '0.2.0' } })
 app.get('/api/docs', swaggerUI({ url: '/api/openapi.json' }))
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 app.onError((_error, c) => c.json({ error: 'internal_error' }, 500))
-export default app
+export default Object.assign(app, {
+  async scheduled(_event: unknown, env: Bindings) {
+    if (!env.LIVE || !env.WARSAW_API_KEY) return
+    const response = await env.LIVE.get(env.LIVE.idFromName('warsaw')).fetch('https://internal/collect')
+    if (!response.ok) throw new Error('Scheduled collection failed')
+  },
+})
