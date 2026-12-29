@@ -10,7 +10,7 @@ import Point from 'ol/geom/Point'
 import LineString from 'ol/geom/LineString'
 import { circular } from 'ol/geom/Polygon'
 import { fromLonLat } from 'ol/proj'
-import { Circle, Fill, Stroke, Style } from 'ol/style'
+import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { defaults as controls } from 'ol/control/defaults'
 import type { RouteDetail, Stop, Vehicle } from './contract'
 import 'ol/ol.css'
@@ -20,8 +20,23 @@ import type Polygon from 'ol/geom/Polygon'
 const pointStyle = (color: string, radius: number) => new Style({
   image: new Circle({ radius, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 1.5 }) }),
 })
-const styles = { bus: pointStyle('#087c71', 5), tram: pointStyle('#a33c13', 6), stop: pointStyle('#344b76', 3), stale: pointStyle('#777777', 5) }
-const routeStyle = new Style({ stroke: new Stroke({ color: '#7953d9', width: 4 }) })
+const styles = { bus: pointStyle('#176ca1', 5), tram: pointStyle('#b54d20', 6), stop: pointStyle('#344b76', 3), stale: pointStyle('#777777', 5) }
+const distantStop = pointStyle('rgba(52,75,118,0.65)', 1.6)
+const routeStyle = [new Style({ stroke: new Stroke({ color: '#ffffff', width: 7 }) }), new Style({ stroke: new Stroke({ color: '#3765b3', width: 4 }) })]
+const selectedStyle = new Style({ image: new Circle({ radius: 11, fill: new Fill({ color: 'rgba(255,255,255,0.2)' }), stroke: new Stroke({ color: '#172c48', width: 3 }) }), zIndex: 100 })
+const lineStyles = new Map<string, Style>()
+function vehicleStyle(v: Vehicle, isStale: boolean, resolution: number) {
+  const basic = isStale ? styles.stale : styles[v.mode]
+  if (resolution > 12) return basic
+  const key = v.mode + ':' + v.line + ':' + isStale
+  let style = lineStyles.get(key)
+  if (!style) {
+    if (lineStyles.size > 2000) lineStyles.clear()
+    style = new Style({ image: basic.getImage()!, text: new Text({ text: v.line, offsetY: -12, font: 'bold 11px sans-serif', fill: new Fill({ color: '#172c48' }), stroke: new Stroke({ color: '#fff', width: 3 }) }) })
+    lineStyles.set(key, style)
+  }
+  return style
+}
 type Selection = { kind: 'vehicle' | 'stop'; id: string }
 interface Props {
   vehicles: Vehicle[]; stops: Stop[]; route?: RouteDetail; stale: Set<string>
@@ -30,6 +45,7 @@ interface Props {
 export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, language }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OLMap | null>(null)
+  const [tileError, setTileError] = useState(false)
   const [vehicleSource] = useState(() => new VectorSource())
   const [stopSource] = useState(() => new VectorSource())
   const [routeSource] = useState(() => new VectorSource())
@@ -40,15 +56,18 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
   useEffect(() => { selectRef.current = onSelect }, [onSelect])
   useEffect(() => {
     if (!element.current || typeof ResizeObserver === 'undefined') return
+    const tiles = new OSM({ maxZoom: 19 })
+    tiles.on('tileloaderror', () => setTileError(true))
+    tiles.on('tileloadend', () => setTileError(false))
     const map = new OLMap({
       target: element.current,
       controls: controls({ attributionOptions: { collapsible: false }, rotate: false }),
       layers: [
-        new TileLayer({ source: new OSM({ maxZoom: 19 }) }),
+        new TileLayer({ source: tiles }),
         new VectorLayer({ source: coverageSource, style: new Style({ fill: new Fill({ color: 'rgba(0,125,110,0.13)' }), stroke: new Stroke({ color: 'rgba(0,125,110,0.45)', width: 1 }) }) }),
         new VectorLayer({ source: routeSource, style: routeStyle }),
-        new VectorLayer({ source: stopSource, style: styles.stop, minZoom: 12 }),
-        new VectorLayer({ source: vehicleSource, style: f => f.get('style') }),
+        new VectorLayer({ source: stopSource, style: (f, resolution) => f.get('selected') ? [styles.stop, selectedStyle] : resolution > 45 ? distantStop : styles.stop }),
+        new VectorLayer({ source: vehicleSource, style: (f, resolution) => { const v = f.get('vehicle') as Vehicle; const style = vehicleStyle(v, f.get('stale'), resolution); return f.get('selected') ? [style, selectedStyle] : style } }),
       ],
       view: new View({ center: fromLonLat([21.0122, 52.2297]), zoom: 11, minZoom: 8, maxZoom: 19 }),
     })
@@ -60,6 +79,7 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
         if (kind && typeof id === 'string') { selectRef.current({ kind, id }); return true }
       }, { hitTolerance: 6 })
     })
+    map.on('pointermove', event => { const target = map.getTargetElement(); if (!event.dragging && target) target.style.cursor = map.hasFeatureAtPixel(event.pixel, { hitTolerance: 4, layerFilter: layer => layer === map.getLayers().item(3) || layer === map.getLayers().item(4) }) ? 'pointer' : '' })
     return () => { map.setTarget(undefined); map.dispose(); mapRef.current = null }
   }, [vehicleSource, stopSource, routeSource, coverageSource])
   useEffect(() => {
@@ -70,21 +90,23 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     }
     const additions: Feature<Point>[] = []
     for (const v of vehicles) {
-      const style = stale.has(v.id) ? styles.stale : styles[v.mode]
+      const isStale = stale.has(v.id)
       const existing = source.getFeatureById(v.id)
       if (existing && !Array.isArray(existing)) {
         const point = existing.getGeometry()
         const position = fromLonLat(v.position)
         if (point instanceof Point && point.getCoordinates().some((coord, i) => coord !== position[i])) point.setCoordinates(position)
-        if (existing.get('style') !== style) existing.set('style', style)
+        if (existing.get('vehicle') !== v) existing.set('vehicle', v)
+        if (existing.get('stale') !== isStale) existing.set('stale', isStale)
+        existing.set('selected', selected?.kind === 'vehicle' && selected.id === v.id)
         continue
       }
-      const feature = new Feature({ geometry: new Point(fromLonLat(v.position)), kind: 'vehicle', style })
+      const feature = new Feature({ geometry: new Point(fromLonLat(v.position)), kind: 'vehicle', vehicle: v, stale: isStale, selected: selected?.kind === 'vehicle' && selected.id === v.id })
       feature.setId(v.id)
       additions.push(feature)
     }
     source.addFeatures(additions)
-  }, [vehicles, stale, vehicleSource])
+  }, [vehicles, stale, vehicleSource, selected])
   useEffect(() => {
     const source = stopSource
     source.clear(true)
@@ -113,16 +135,18 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     if (extent && source.getFeatures().length) mapRef.current?.getView().fit(extent, { padding: [40, 40, 40, 40], maxZoom: 15 })
   }, [route, routeSource])
   useEffect(() => {
+    for (const feature of stopSource.getFeatures()) { const active = selected?.kind === 'stop' && selected.id === feature.getId(); if (feature.get('selected') !== active) feature.set('selected', active) }
     if (!selected) return
     const feature = (selected.kind === 'vehicle' ? vehicleSource : stopSource).getFeatureById(selected.id)
     const geometry = feature?.getGeometry()
     if (geometry instanceof Point) mapRef.current?.getView().animate({ center: geometry.getCoordinates(), zoom: 15, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300 })
   }, [selected, vehicleSource, stopSource])
-  return <div className="space-y-2">
-    <p id={instructions} className="text-sm text-muted-foreground">{language === 'pl' ? 'Po ustawieniu fokusu na mapie użyj strzałek, + i −. Tab przechodzi do następnej kontrolki. Obiekty można wybrać także z listy poza mapą.' : 'Focus the map to pan with arrow keys and zoom with + or −. Tab moves to the next control. Select features from the list outside the map instead.'}</p>
-    <div className="relative rounded-lg border border-border">
-    <div ref={element} tabIndex={0} role="region" aria-label={label} aria-describedby={instructions} className={'h-[420px] bg-muted md:h-[580px] ' + (dark ? 'dark-map' : '')} />
-    <button className="absolute right-3 top-3 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium shadow focus-visible:outline-2 focus-visible:outline-ring" onClick={() => mapRef.current?.getView().animate({ center: fromLonLat([21.0122, 52.2297]), zoom: 11, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 })}>{center}</button>
+  return <div>
+    <p id={instructions} className="sr-only">{language === 'pl' ? 'Po ustawieniu fokusu na mapie użyj strzałek, + i −. Tab przechodzi do następnej kontrolki. Obiekty można wybrać także z listy poza mapą.' : 'Focus the map to pan with arrow keys and zoom with + or −. Tab moves to the next control. Select features from the list outside the map instead.'}</p>
+    <div className="map-frame">
+    <div ref={element} tabIndex={0} role="region" aria-label={label} aria-describedby={instructions} className={'map-canvas ' + (dark ? 'dark-map' : '')} />
+    {tileError && <p className="absolute bottom-8 left-2 right-2 bg-card border border-border p-2 text-xs" role="note">{language === 'pl' ? 'Nie udało się wczytać podkładu mapy. Dane transportowe mogą być nadal widoczne.' : 'Basemap tiles unavailable. Transport features may still be visible.'}</p>}
+    <button className="map-reset" onClick={() => mapRef.current?.getView().animate({ center: fromLonLat([21.0122, 52.2297]), zoom: 11, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 })}>{center}</button>
     </div>
   </div>
 }

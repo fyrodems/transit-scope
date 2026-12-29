@@ -14,7 +14,7 @@ function mount() {
 }
 it('shows explicit missing data and actual API status', async () => {
   mount()
-  expect(screen.getByText('Transport data not connected')).toBeInTheDocument()
+  expect(await screen.findByText('Transport data not connected')).toBeInTheDocument()
   expect(await screen.findByText('Available')).toBeInTheDocument()
 })
 it('switches and persists language and theme', async () => {
