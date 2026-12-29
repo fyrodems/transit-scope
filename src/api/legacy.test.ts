@@ -50,3 +50,10 @@ describe('Warsaw legacy normalization', () => {
     expect(upstream).toHaveBeenCalledTimes(2)
   })
 })
+
+it('rejects oversized upstream payloads and invalid internal routes', async () => {
+  const { boundedJson } = await import('./legacy')
+  expect(await boundedJson(Response.json({ result: [] }))).toEqual({ result: [] })
+  await expect(boundedJson(new Response('x'.repeat(4 * 1024 * 1024 + 1)))).rejects.toThrow('feed too large')
+  expect(() => normalize({ result: Array(10001).fill(row) }, 'bus', now)).toThrow('feed too large')
+})

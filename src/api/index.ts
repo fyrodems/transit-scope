@@ -29,6 +29,9 @@ app.use('/api/*', async (c, next) => {
   await next()
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Cache-Control', 'no-store')
+  c.header('Referrer-Policy', 'no-referrer')
+  c.header('X-Frame-Options', 'DENY')
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
 })
 app.openapi(route, (c) => c.json({ service: 'transit-scope', status: 'ok', dataStatus: c.env?.WARSAW_API_KEY ? 'configured' : 'not_configured' }, 200))
 app.openapi(createRoute({ method: 'get', path: '/api/transport/live', summary: 'Latest bus and tram GPS snapshots', responses: { 200: response(live, 'Independent source status per mode') } }), async (c) => {

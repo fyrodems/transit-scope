@@ -47,3 +47,15 @@ it('schedules a shared collector without exposing a public write endpoint', asyn
   expect((await app.request('/api/transport/collect')).status).toBe(404)
   expect((await (await app.request('/api/transport/history')).json()).status).toBe('not_configured')
 })
+
+it('denies public mutations and sets defensive response headers', async () => {
+  for (const path of ['/api/health', '/api/unknown', '/api/transport/live']) {
+    const response = await app.request(path)
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  }
+  expect((await app.request('/api/transport/collect', { method: 'POST' })).status).toBe(404)
+  expect((await app.request('/api/transport/routes/not-a-valid-id')).status).toBe(400)
+})

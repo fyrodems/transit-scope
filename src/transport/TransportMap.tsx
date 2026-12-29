@@ -1,7 +1,8 @@
 import distance from '@turf/distance'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import MapCanvas from './MapCanvas'
+import MapCanvas from './DeferredMap'
+import { FeatureList } from './FeatureList'
 import { getLive, getNetwork, getRoute } from './client'
 import type { Feed } from './contract'
 import type { Language, Theme } from '../lib/preferences'
@@ -22,7 +23,7 @@ export default function TransportMap({ language, theme }: { language: Language; 
   const [bus, setBus] = useState(true), [tram, setTram] = useState(true), [showStops, setShowStops] = useState(true)
   const [query, setQuery] = useState(''), [stopQuery, setStopQuery] = useState(''), [routeId, setRouteId] = useState('')
   const [selected, setSelected] = useState<{ kind: 'vehicle' | 'stop'; id: string }>()
-  const live = useQuery({ queryKey: ['live'], queryFn: ({ signal }) => getLive(signal), refetchInterval: 60_000, refetchOnWindowFocus: false, retry: false })
+  const live = useQuery({ queryKey: ['live'], queryFn: ({ signal }) => getLive(signal), refetchInterval: 120_000, refetchOnWindowFocus: false, retry: false })
   const network = useQuery({ queryKey: ['network'], queryFn: ({ signal }) => getNetwork(signal), staleTime: 300_000, retry: false })
   const route = useQuery({ queryKey: ['route', routeId], queryFn: ({ signal }) => getRoute(routeId, signal), enabled: !!routeId, staleTime: 300_000, retry: false })
   const busData = live.data?.bus ?? noFeed, tramData = live.data?.tram ?? noFeed
@@ -32,6 +33,7 @@ export default function TransportMap({ language, theme }: { language: Language; 
   const data = network.data?.data
   const routeIds = useMemo(() => new Set(route.data?.stopIds ?? []), [route.data])
   const stops = useMemo(() => showStops ? (data?.stops ?? []).filter(s => !routeId || routeIds.has(s.id)) : [], [data, showStops, routeId, routeIds])
+  const matchingStops = useMemo(() => stops.filter(s => (s.name + ' ' + s.id).toLowerCase().includes(stopQuery.toLowerCase())), [stops, stopQuery])
   const chosenVehicle = selected?.kind === 'vehicle' ? allVehicles.find(v => v.id === selected.id) : undefined
   const chosenStop = selected?.kind === 'stop' ? data?.stops.find(s => s.id === selected.id) : undefined
   const nearest = useMemo(() => {
@@ -64,25 +66,19 @@ export default function TransportMap({ language, theme }: { language: Language; 
           <label className="flex items-center gap-2"><input type="checkbox" checked={tram} onChange={e => setTram(e.target.checked)} /><span className="size-3 rounded-full bg-[#a33c13]" />{t.tram}</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={showStops} onChange={e => setShowStops(e.target.checked)} /><span className="size-3 rounded-full bg-[#344b76]" />{t.stop}</label>
         </fieldset>
-        <MapCanvas vehicles={vehicles} stops={stops} route={route.data} stale={stale} label={t.map} dark={theme === 'dark'} selected={selected} onSelect={setSelected} center={t.center} />
+        <MapCanvas vehicles={vehicles} stops={stops} route={route.data} stale={stale} label={t.map} dark={theme === 'dark'} selected={selected} onSelect={setSelected} center={t.center} language={language} />
         <p className="mt-2 text-xs text-muted-foreground">{t.liveNote} {t.zoomNote}</p>
       </div>
       <div className="min-w-0 space-y-3">
         <label className="block text-sm font-medium">{t.route}<select aria-label={t.route} className={options} value={routeId} onChange={e => { setRouteId(e.target.value); setSelected(undefined) }} disabled={!data?.routes.length}><option value="">{t.choose}</option>{data?.routes.map(r => <option key={r.id} value={r.id}>{r.line} · {r.name}</option>)}</select></label>
         {route.isError && <p role="status">{t.routeError}</p>}
         <label className="block text-sm font-medium">{t.search}<input className={options} value={query} onChange={e => setQuery(e.target.value)} /></label>
-        <select className={options} size={5} aria-label={t.number} value={selected?.kind === 'vehicle' ? selected.id : ''} onChange={e => setSelected({ kind: 'vehicle', id: e.target.value })}>
-          {vehicles.slice(0, 100).map(v => <option key={v.id} value={v.id}>{v.line} · {v.number} · {t[v.mode]}</option>)}
-          {!vehicles.length && <option disabled>{t.noMatches}</option>}
-        </select>
+        <FeatureList key={query + bus + tram} items={vehicles.map(v => ({ id: v.id, label: v.line + ' · ' + v.number + ' · ' + t[v.mode] + (stale.has(v.id) ? ' · ' + t.stale : '') }))} label={t.number} language={language} value={selected?.kind === 'vehicle' ? selected.id : ''} onSelect={id => setSelected({ kind: 'vehicle', id })} />
         <label className="block text-sm font-medium">{t.stopSearch}<input className={options} value={stopQuery} onChange={e => setStopQuery(e.target.value)} disabled={!data} /></label>
-        <select className={options} size={4} aria-label={t.stop} value={selected?.kind === 'stop' ? selected.id : ''} onChange={e => setSelected({ kind: 'stop', id: e.target.value })}>
-          {stops.filter(s => s.name.toLowerCase().includes(stopQuery.toLowerCase())).slice(0, 100).map(s => <option key={s.id} value={s.id}>{s.name} · {s.id}</option>)}
-          {!stops.length && <option disabled>{t.noMatches}</option>}
-        </select>
-        <div className="rounded-lg border border-border p-3 text-sm">
+        <FeatureList key={stopQuery + routeId + showStops} items={matchingStops.map(s => ({ id: s.id, label: s.name + ' · ' + s.id }))} label={t.stop} language={language} value={selected?.kind === 'stop' ? selected.id : ''} onSelect={id => setSelected({ kind: 'stop', id })} />
+        <div className="rounded-lg border border-border p-3 text-sm" aria-live="polite">
           <h2 className="font-semibold">{t.details}</h2>
-          {chosenVehicle ? <dl className="mt-2 space-y-1"><dt>{t.line}</dt><dd className="font-bold">{chosenVehicle.line}</dd><dt>{t.number}</dt><dd>{chosenVehicle.number}</dd><dt>{t.brigade}</dt><dd>{chosenVehicle.brigade}</dd><dt>{t.observed}</dt><dd>{format(chosenVehicle.observedAt)}</dd><dt>{t.retrieved}</dt><dd>{format((chosenVehicle.mode === 'bus' ? busData : tramData).retrievedAt)}</dd>{nearest && <><dt>{t.nearest}</dt><dd>{nearest.name} · {Math.round(nearest.meters)} m</dd></>}</dl> : chosenStop ? <p>{chosenStop.name} · {chosenStop.id}</p> : route.data ? <p>{route.data.line} · {route.data.name} · {route.data.stopIds.length} {t.stop}</p> : <p className="mt-1 text-muted-foreground">{t.none}</p>}
+          {chosenVehicle ? <dl className="mt-2 space-y-1"><dt>{t.line}</dt><dd className="font-bold">{chosenVehicle.line}</dd><dt>{t.number}</dt><dd>{chosenVehicle.number}</dd>{stale.has(chosenVehicle.id) && <dd>{t.stale}</dd>}<dt>{language === "pl" ? "Współrzędne" : "Coordinates"}</dt><dd>{chosenVehicle.position.join(", ")}</dd><dt>{t.brigade}</dt><dd>{chosenVehicle.brigade}</dd><dt>{t.observed}</dt><dd>{format(chosenVehicle.observedAt)}</dd><dt>{t.retrieved}</dt><dd>{format((chosenVehicle.mode === 'bus' ? busData : tramData).retrievedAt)}</dd>{nearest && <><dt>{t.nearest}</dt><dd>{nearest.name} · {Math.round(nearest.meters)} m</dd></>}</dl> : chosenStop ? <><p>{chosenStop.name} · {chosenStop.id}</p><p>{chosenStop.position.join(", ")}</p></> : route.data ? <p>{route.data.line} · {route.data.name} · {route.data.stopIds.length} {t.stop}</p> : <p className="mt-1 text-muted-foreground">{t.none}</p>}
         </div>
       </div>
     </div>
