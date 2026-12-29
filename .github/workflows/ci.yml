@@ -34,3 +34,45 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate approved community Warsaw GTFS
         run: bash scripts/fetch-warsaw-gtfs.sh
+
+  map-benchmark:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feat/engineering-quality'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Benchmark stage baseline and candidate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark
+          cp scripts/benchmark-map.mjs /tmp/benchmark-map.mjs
+          git worktree add --detach /tmp/transit-baseline "$BASE_SHA"
+          ln -s "$PWD/node_modules" /tmp/transit-baseline/node_modules
+          cp /tmp/benchmark-map.mjs /tmp/transit-baseline/scripts/benchmark-map.mjs
+          run_benchmark() (
+            cd "$1"
+            npm run build
+            node --import tsx scripts/preview.ts > /tmp/benchmark-server.log 2>&1 &
+            server=$!
+            trap 'kill "$server" 2>/dev/null || true' EXIT
+            for i in {1..30}; do curl -fsS http://127.0.0.1:8787/api/health && break; sleep 1; done
+            node scripts/benchmark-map.mjs > "$2"
+          )
+          run_benchmark /tmp/transit-baseline "$PWD/benchmark/before.json"
+          run_benchmark "$PWD" "$PWD/benchmark/after.json"
+          cat benchmark/*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-benchmark
+          path: benchmark/

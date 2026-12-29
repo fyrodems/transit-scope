@@ -7,6 +7,8 @@ const ENDPOINT = SOURCE + '/api/action/busestrams_get/'
 const REFRESH = 120_000
 const MAX_STALE = 15 * 60_000
 const FRESH = 120_000
+const MAX_ROWS = 10_000
+const MAX_BYTES = 4 * 1024 * 1024
 
 // EU DST rules: Warsaw local time is UTC+1 or UTC+2. Select the most
 // plausible instant on the repeated autumn hour; reject spring-gap times.
@@ -32,6 +34,7 @@ export function normalizeTime(raw: string, now: number): string | null {
 }
 export function normalize(raw: unknown, mode: Vehicle['mode'], now: number): Vehicle[] {
   if (!raw || typeof raw !== 'object' || !('result' in raw) || !Array.isArray(raw.result)) throw new Error('invalid feed')
+  if (raw.result.length > MAX_ROWS) throw new Error('feed too large')
   const rows = new Map<string, Vehicle>()
   for (const row of raw.result) {
     if (!row || typeof row !== 'object') continue
@@ -39,6 +42,7 @@ export function normalize(raw: unknown, mode: Vehicle['mode'], now: number): Veh
     if (typeof Time !== 'string' || typeof Lines !== 'string' || !Lines.trim() ||
         !['number', 'string'].includes(typeof VehicleNumber) || !['number', 'string'].includes(typeof Brigade) ||
         !['number', 'string'].includes(typeof Lat) || !['number', 'string'].includes(typeof Lon)) continue
+    if (Lines.length > 32 || String(VehicleNumber).length > 64 || String(Brigade).length > 64) continue
     const lat = Number(Lat), lon = Number(Lon)
     if (!(lat > 51.8 && lat < 53 && lon > 20.4 && lon < 21.8)) continue
     const observedAt = normalizeTime(Time, now)
@@ -61,13 +65,30 @@ export function freshness(feed: Feed, now: number): Feed {
   const fresh = feed.vehicles.some(v => now - Date.parse(v.observedAt) <= FRESH)
   return { ...feed, status: !feed.vehicles.length ? 'empty' : fresh ? 'available' : 'stale' }
 }
+// Bound decompressed response size instead of trusting Content-Length.
+export async function boundedJson(response: Response): Promise<unknown> {
+  if (!response.body) throw new Error('empty response')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let bytes = 0, text = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > MAX_BYTES) { await reader.cancel(); throw new Error('feed too large') }
+      text += decoder.decode(value, { stream: true })
+    }
+    return JSON.parse(text + decoder.decode())
+  } finally { reader.releaseLock() }
+}
 async function fetchMode(key: string, mode: Vehicle['mode'], previous: Feed): Promise<Feed> {
   const url = new URL(ENDPOINT)
   url.search = new URLSearchParams({ resource_id: 'f2e5503e927d-4ad3-9500-4ab9e55deb59', type: mode === 'bus' ? '1' : '2', apikey: key }).toString()
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(12_000), redirect: 'error' })
     if (!res.ok) throw new Error('upstream failure')
-    const raw: unknown = await res.json()
+    const raw: unknown = await boundedJson(res)
     const now = Date.now()
     const vehicles = normalize(raw, mode, now)
     return freshness({ status: 'available', retrievedAt: new Date(now).toISOString(), vehicles }, now)
@@ -104,6 +125,7 @@ export class WarsawLive {
     await this.state.storage.put({ snapshot: this.snapshot })
     return this.snapshot
   }
+  private historyCache?: { expires: number; body: string }
   private collection?: Promise<void>
   private async collect(now: number) {
     const at = slotTime(now), key = dayKey(at)
@@ -113,6 +135,7 @@ export class WarsawLive {
       const measured = Date.now()
       const slot = { at: new Date(at).toISOString(), bus: freshCount(sample.bus, measured), tram: freshCount(sample.tram, measured) }
       await this.state.storage.put({ [key]: mergeSlot(day, slot) })
+      this.historyCache = undefined
     }
     const days = await this.state.storage.list<HistorySlot[]>({ prefix: "history:" })
     const expired = [...days.keys()].filter(k => k < dayKey(at - RETENTION))
@@ -128,14 +151,18 @@ export class WarsawLive {
     const path = request ? new URL(request.url).pathname : "/live"
     if (path === "/history") {
       const now = Date.now()
+      if (this.historyCache && this.historyCache.expires > now) return new Response(this.historyCache.body, { headers: { "Content-Type": "application/json" } })
       const days = await this.state.storage.list<HistorySlot[]>({ prefix: "history:" })
-      return Response.json({ status: this.env.WARSAW_API_KEY ? "available" : "not_configured", generatedAt: new Date(now).toISOString(), slots: retained([...days.values()].flat(), now).sort((a, b) => a.at.localeCompare(b.at)) })
+      const body = JSON.stringify({ status: this.env.WARSAW_API_KEY ? "available" : "not_configured", generatedAt: new Date(now).toISOString(), slots: retained([...days.values()].flat(), now).sort((a, b) => a.at.localeCompare(b.at)) })
+      this.historyCache = { expires: Math.min(now + 60_000, slotTime(now) + 900_000), body }
+      return new Response(body, { headers: { "Content-Type": "application/json" } })
     }
     if (path === "/collect") {
       if (!this.collection) this.collection = this.collect(Date.now()).finally(() => { this.collection = undefined })
       await this.collection
       return new Response(null, { status: 204 })
     }
+    if (path !== "/live") return new Response(null, { status: 404 })
     return this.liveResponse()
   }
   private async liveResponse() {
