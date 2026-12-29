@@ -131,3 +131,16 @@ body { background: var(--background); color: var(--foreground); font-size: 14px;
 .feed-strip { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); }
 @media (max-width: 1050px) { .app-header { flex-wrap:wrap; } .app-nav { order:2; width:100%; overflow-x:auto; } .header-controls { order:1; } }
 @media (max-width: 420px) { .header-controls { width:100%; margin-left:0; justify-content:space-between; } .city-label { flex:1; } .city-select { max-width:160px; } .city-label svg { display:none; } .feed-strip { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+
+/* Spatial coverage: a fixed-scale density map and its buffer alternative. */
+.coverage-toolbar { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,.7fr) minmax(0,1fr); align-items:end; gap:12px; }
+.coverage-switch { display:flex; gap:4px; padding:3px; margin-top:4px; min-height:40px; background:var(--muted); border:1px solid var(--border); border-radius:8px; }
+.coverage-switch button { flex:1; padding:6px 9px; font-size:13px; font-weight:500; line-height:1.2; border-radius:5px; cursor:pointer; color:var(--muted-foreground); }
+.coverage-switch button[aria-pressed="true"] { background:var(--card); color:var(--foreground); box-shadow:0 1px 3px #00000014; outline:1px solid var(--border); }
+.coverage-switch button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.coverage-legend { display:grid; gap:8px; padding:12px; margin-top:8px; border:1px solid var(--border); border-radius:8px; }
+.coverage-bands { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+.coverage-bands > div { display:grid; gap:4px; font-variant-numeric:tabular-nums; font-size:12px; }
+.coverage-bands > div > span:first-child { height:10px; border-radius:2px; }
+@media (max-width:680px) { .coverage-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); } .coverage-toolbar fieldset { grid-column:1/-1; } }

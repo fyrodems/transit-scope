@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Card } from '../components/ui/card'
 import { Button } from '../components/ui/button'
-import type { Language, Theme } from '../lib/preferences'
+import { readPreference, savePreference, type Language, type Theme } from '../lib/preferences'
 import { copy } from '../lib/copy'
 import { cities, cityIds, type CityId } from '../transport/cities'
 import { getHistory, getLive, getNetwork, getRoute, getTimetable } from '../transport/client'
@@ -10,6 +10,7 @@ import MapCanvas from '../transport/DeferredMap'
 import { FeatureList } from '../transport/FeatureList'
 import type { Network, Stop, Vehicle } from '../transport/contract'
 import { clock, dailyActivity, departuresFor, warsawDate } from './metrics'
+import { coverageBands, coverageCellSize, type CoverageMode } from './coverage'
 
 const input = 'mt-1 w-full min-h-10 rounded border border-border bg-card p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring'
 const modes = ['bus', 'tram', 'metro', 'rail', 'other'] as const
@@ -74,23 +75,42 @@ export function RouteExplorer({ language, theme, city = 'warsaw' }: { language: 
 }
 export function Coverage({ language, theme, city = 'warsaw' }: { language: Language; theme: Theme; city?: CityId }) {
   const t = labels[language], c = copy[language], network = useNetwork(city), data = network.data?.data
+  const [view, setView] = useState<CoverageMode>(() => readPreference('ts-coverage-view', ['heatmap', 'buffers'], 'heatmap'))
+  function changeView(next: CoverageMode) { setView(next); savePreference('ts-coverage-view', next) }
+  const pl = language === 'pl'
+  const viewLabel = pl ? 'Widok mapy' : 'Map view'
+  const heatLabel = pl ? 'Heatmapa' : 'Heatmap'
+  const bufferLabel = pl ? 'Bufory przystanków' : 'Stop buffers'
   const [radius, setRadius] = useState(400), [mode, setMode] = useState('all'), [selected, setSelected] = useState(''), [search, setSearch] = useState('')
   const selection = useMemo(() => selected ? { kind: 'stop' as const, id: selected } : undefined, [selected])
   const stops = useMemo(() => data?.stops.filter(s => mode === 'all' ? !!s.modes?.length : s.modes?.some(m => m === mode)) ?? noStops, [data, mode])
   return <Card className="p-4 space-y-3 product-panel">
-    <p className="text-sm text-muted-foreground">{c.coverageNote} {t.coverageInfo}</p>
-    <div className="grid gap-3 sm:grid-cols-2"><label>{t.radius}<select className={input} value={radius} onChange={e => setRadius(Number(e.target.value))}><option value={400}>400 m</option><option value={800}>800 m</option></select></label>
+    <div className="coverage-toolbar">
+      <fieldset className="min-w-0">
+        <legend className="text-sm font-medium">{viewLabel}</legend>
+        <div className="coverage-switch" role="group" aria-label={viewLabel}>
+          <button type="button" aria-pressed={view === 'heatmap'} onClick={() => changeView('heatmap')}>{heatLabel}</button>
+          <button type="button" aria-pressed={view === 'buffers'} onClick={() => changeView('buffers')}>{bufferLabel}</button>
+        </div>
+      </fieldset><label>{t.radius}<select className={input} value={radius} onChange={e => setRadius(Number(e.target.value))}><option value={400}>400 m</option><option value={800}>800 m</option></select></label>
       <label>{t.mode}<select className={input} value={mode} onChange={e => { setMode(e.target.value); setSelected('') }}><option value="all">{t.all}</option>{modes.map(m => <option key={m} value={m}>{t[m]}</option>)}</select></label></div>
     {!data ? <p role="status">{network.isPending ? t.loading : t.noData} {!network.isPending && <Button variant="outline" onClick={() => void network.refetch()}>{c.retry}</Button>}</p> : <>
       <p className="font-semibold">{t.stopCount}: {stops.length}</p>
       {!stops.length && <p>{t.noData}</p>}
-      <div className="coverage-grid"><div className="route-map-panel"><MapCanvas city={city} vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} selected={selection} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={city === 'warsaw' ? t.center : (language === 'pl' ? 'Wycentruj ' : 'Center ') + cities[city].name} language={language} /></div><div className="coverage-inspector">
+      <div className="coverage-grid"><div className="route-map-panel"><MapCanvas city={city} vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} coverageMode={view} selected={selection} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={city === 'warsaw' ? t.center : (language === 'pl' ? 'Wycentruj ' : 'Center ') + cities[city].name} language={language} />
+      {view === 'heatmap' ? <div className="coverage-legend" role="group" aria-label={pl ? 'Legenda heatmapy' : 'Heatmap legend'}>
+        <strong className="text-sm">{pl ? 'Przystanki w promieniu' : 'Stops within radius'} {radius} m</strong>
+        <div className="coverage-bands">{coverageBands.map(band => <div key={band.label}><span style={{ backgroundColor: band.color }} aria-hidden="true" /><span>{band.label}</span></div>)}</div>
+        <p className="text-xs text-muted-foreground">{pl ? `Siatka ok. ${coverageCellSize} m. Liczba rekordów przystanków od środka komórki, bez zmiany skali kolorów po przybliżeniu. Brak koloru oznacza brak przystanków danego typu w zasięgu według dostępnych danych.` : `Approx. ${coverageCellSize} m grid. Counts of stop records within range of each cell center; colors stay fixed when zooming. Uncolored areas have no matching stops in range in the available data.`}</p>
+      </div> : <div className="coverage-legend"><strong className="text-sm">{bufferLabel} · {radius} m</strong><p className="text-xs text-muted-foreground">{t.coverageInfo}</p></div>}
+      </div><div className="coverage-inspector">
       <label>{language === 'pl' ? 'Szukaj przystanku' : 'Find stop'}<input className={input} value={search} onChange={e => setSearch(e.target.value)} /></label>
       <FeatureList key={mode + search} items={stops.filter(s => (s.name + ' ' + s.id).toLowerCase().includes(search.toLowerCase())).map(s => ({ id: s.id, label: s.name + ' · ' + s.id }))} label={t.stop} language={language} value={selected} onSelect={setSelected} />
       {selected && <p aria-live="polite">{t.selected}: {stops.find(s => s.id === selected)?.name} · {stops.find(s => s.id === selected)?.position.join(', ')} · {radius} m</p>}
-      </div></div>{data.validUntil && data.validUntil < warsawDate() && <p role="status">{t.stale}</p>}
+      </div></div>{network.data?.status === 'stale' && <p role="status">{pl ? 'Sieć przystanków może być nieaktualna.' : 'The stop network may be out of date.'}</p>}
       <Source data={data} language={language} />
     </>}
+    <p className="text-xs text-muted-foreground">{c.coverageNote}</p>
   </Card>
 }
 export function Analytics({ language, city = 'warsaw' }: { language: Language; city?: CityId }) {
@@ -132,3 +152,4 @@ function CityComparison({ language }: { language: Language }) {
     {comparison.data && <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th scope="col">{pl ? 'Miasto' : 'City'}</th><th scope="col">{pl ? 'GPS' : 'GPS'}</th><th scope="col">{pl ? 'Próbki opóźnień' : 'Delay samples'}</th><th scope="col">{pl ? '> 3 min' : '> 3 min'}</th></tr></thead><tbody>{comparison.data.map(row => <tr key={row.id} className="border-t border-border"><td className="p-2">{cities[row.id].name}{row.partial ? ' *' : ''}</td><td>{row.count ?? '—'}</td><td>{row.delaySamples || '—'}</td><td>{row.late === null ? '—' : row.late+'%'}</td></tr>)}</tbody></table><p className="text-xs text-muted-foreground">* {pl ? 'Źródło częściowe lub niedostępne' : 'Partial or unavailable source'}</p></div>}
   </div>
 }
+

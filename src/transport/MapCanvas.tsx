@@ -8,7 +8,7 @@ import OSM from 'ol/source/OSM'
 import Feature from 'ol/Feature'
 import Point from 'ol/geom/Point'
 import LineString from 'ol/geom/LineString'
-import { circular } from 'ol/geom/Polygon'
+import Polygon, { circular } from 'ol/geom/Polygon'
 import { fromLonLat } from 'ol/proj'
 import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { defaults as controls } from 'ol/control/defaults'
@@ -16,12 +16,20 @@ import type { RouteDetail, Stop, Vehicle } from './contract'
 import 'ol/ol.css'
 import { cities, type CityId } from './cities'
 import type { Language } from '../lib/preferences'
-import type Polygon from 'ol/geom/Polygon'
+import { coverageCells, coverageColor, type CoverageMode } from '../product/coverage'
 
 const pointStyle = (color: string, radius: number) => new Style({
   image: new Circle({ radius, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 1.5 }) }),
 })
 const styles = { bus: pointStyle('#176ca1', 5), tram: pointStyle('#b54d20', 6), other: pointStyle('#76549a', 5), stop: pointStyle('#344b76', 3), stale: pointStyle('#777777', 5) }
+const heatStyles = new Map<string, Style>()
+const bufferStyle = new Style({ fill: new Fill({ color: 'rgba(0,125,110,0.13)' }), stroke: new Stroke({ color: 'rgba(0,125,110,0.45)', width: 1 }) })
+function densityStyle(count: number) {
+  const color = coverageColor(count)
+  let style = heatStyles.get(color)
+  if (!style) { style = new Style({ fill: new Fill({ color: color + 'd9' }) }); heatStyles.set(color, style) }
+  return style
+}
 const distantStop = pointStyle('rgba(52,75,118,0.65)', 1.6)
 const routeStyle = [new Style({ stroke: new Stroke({ color: '#ffffff', width: 7 }) }), new Style({ stroke: new Stroke({ color: '#3765b3', width: 4 }) })]
 const selectedStyle = new Style({ image: new Circle({ radius: 11, fill: new Fill({ color: 'rgba(255,255,255,0.2)' }), stroke: new Stroke({ color: '#172c48', width: 3 }) }), zIndex: 100 })
@@ -43,9 +51,9 @@ function vehicleStyle(v: Vehicle, isStale: boolean, resolution: number, delays: 
 type Selection = { kind: 'vehicle' | 'stop'; id: string }
 interface Props {
   vehicles: Vehicle[]; stops: Stop[]; route?: RouteDetail; stale: Set<string>
-  showDelays?: boolean; city?: CityId; language: Language; coverageRadius?: number; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
+  showDelays?: boolean; city?: CityId; language: Language; coverageRadius?: number; coverageMode?: CoverageMode; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
 }
-export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, language, city = 'warsaw', showDelays = false }: Props) {
+export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, coverageMode = 'buffers', language, city = 'warsaw', showDelays = false }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OLMap | null>(null)
   const [tileError, setTileError] = useState(false)
@@ -53,10 +61,12 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
   const [stopSource] = useState(() => new VectorSource())
   const [routeSource] = useState(() => new VectorSource())
   const [coverageSource] = useState(() => new VectorSource())
-  const coverageCache = useRef<{ stops: Stop[]; features: Map<number, Feature<Polygon>[]> } | null>(null)
+  const coverageCache = useRef<{ stops: Stop[]; city: CityId; features: Map<string, Feature<Polygon>[]> } | null>(null)
   const instructions = useId()
   const selectRef = useRef(onSelect)
   const delayRef = useRef(showDelays)
+  const coverageModeRef = useRef(coverageMode)
+  useEffect(() => { coverageModeRef.current = coverageMode; stopSource.changed() }, [coverageMode, stopSource])
   useEffect(() => { delayRef.current = showDelays; vehicleSource.changed() }, [showDelays, vehicleSource])
   useEffect(() => { selectRef.current = onSelect }, [onSelect])
   useEffect(() => {
@@ -69,9 +79,9 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
       controls: controls({ attributionOptions: { collapsible: false }, rotate: false }),
       layers: [
         new TileLayer({ source: tiles }),
-        new VectorLayer({ source: coverageSource, style: new Style({ fill: new Fill({ color: 'rgba(0,125,110,0.13)' }), stroke: new Stroke({ color: 'rgba(0,125,110,0.45)', width: 1 }) }) }),
+        new VectorLayer({ source: coverageSource, style: f => typeof f.get('count') === 'number' ? densityStyle(f.get('count')) : bufferStyle }),
         new VectorLayer({ source: routeSource, style: routeStyle }),
-        new VectorLayer({ source: stopSource, style: (f, resolution) => f.get('selected') ? [styles.stop, selectedStyle] : resolution > 45 ? distantStop : styles.stop }),
+        new VectorLayer({ source: stopSource, style: (f, resolution) => f.get('selected') ? [styles.stop, selectedStyle] : coverageModeRef.current === 'heatmap' && resolution > 8 ? undefined : resolution > 45 ? distantStop : styles.stop }),
         new VectorLayer({ source: vehicleSource, style: (f, resolution) => { const v = f.get('vehicle') as Vehicle; const style = vehicleStyle(v, f.get('stale'), resolution, delayRef.current); return f.get('selected') ? [style, selectedStyle] : style } }),
       ],
       view: new View({ center: fromLonLat(cities[city].center), zoom: cities[city].zoom, minZoom: 8, maxZoom: 19 }),
@@ -121,16 +131,19 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     const source = coverageSource
     source.clear(true)
     if (!coverageRadius) { coverageCache.current = null; return }
-    if (coverageCache.current?.stops !== stops) coverageCache.current = { stops, features: new Map() }
+    if (coverageCache.current?.stops !== stops || coverageCache.current?.city !== city) coverageCache.current = { stops, city, features: new Map() }
     const cache = coverageCache.current.features
-    let features = cache.get(coverageRadius)
+    const key = coverageMode + '-' + coverageRadius
+    let features = cache.get(key)
     if (!features) {
-      features = stops.map(s => new Feature(circular(s.position, coverageRadius, 32).transform("EPSG:4326", "EPSG:3857")))
-      if (cache.size >= 2) cache.clear()
-      cache.set(coverageRadius, features)
+      features = coverageMode === 'heatmap'
+        ? coverageCells(stops, coverageRadius, cities[city].center).map(cell => new Feature({ geometry: new Polygon([cell.ring.map(p => fromLonLat(p))]), count: cell.count }))
+        : stops.map(s => new Feature(circular(s.position, coverageRadius, 32).transform("EPSG:4326", "EPSG:3857")))
+      if (cache.size >= 4) cache.clear()
+      cache.set(key, features)
     }
     source.addFeatures(features)
-  }, [stops, coverageRadius, coverageSource])
+  }, [stops, coverageRadius, coverageMode, coverageSource, city])
   useEffect(() => {
     const source = routeSource
     source.clear(true)
@@ -149,9 +162,10 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
   return <div>
     <p id={instructions} className="sr-only">{language === 'pl' ? 'Po ustawieniu fokusu na mapie użyj strzałek, + i −. Tab przechodzi do następnej kontrolki. Obiekty można wybrać także z listy poza mapą.' : 'Focus the map to pan with arrow keys and zoom with + or −. Tab moves to the next control. Select features from the list outside the map instead.'}</p>
     <div className="map-frame">
-    <div ref={element} tabIndex={0} role="region" aria-label={label} aria-describedby={instructions} className={'map-canvas ' + (dark ? 'dark-map' : '')} />
+    <div ref={element} tabIndex={0} role="region" aria-label={label} data-coverage-mode={coverageRadius ? coverageMode : undefined} aria-describedby={instructions} className={'map-canvas ' + (dark ? 'dark-map' : '')} />
     {tileError && <p className="absolute bottom-8 left-2 right-2 bg-card border border-border p-2 text-xs" role="note">{language === 'pl' ? 'Nie udało się wczytać podkładu mapy. Dane transportowe mogą być nadal widoczne.' : 'Basemap tiles unavailable. Transport features may still be visible.'}</p>}
     <button className="map-reset" onClick={() => mapRef.current?.getView().animate({ center: fromLonLat(cities[city].center), zoom: cities[city].zoom, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 })}>{center}</button>
     </div>
   </div>
 }
+
