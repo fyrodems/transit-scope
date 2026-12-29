@@ -1,12 +1,14 @@
 import type { Feed, Live, Vehicle, HistorySlot } from '../transport/contract'
 
+import { freshness } from './freshness'
+export { freshness } from './freshness'
+import { emptyCityLive, refreshCity } from './gtfs-rt'
+import { isCity, type CityId } from '../transport/cities'
 import { dayKey, freshCount, mergeSlot, retained, RETENTION, slotTime } from './history'
 
 const SOURCE = 'https://api.um.warszawa.pl' as const
 const ENDPOINT = SOURCE + '/api/action/busestrams_get/'
 const REFRESH = 120_000
-const MAX_STALE = 15 * 60_000
-const FRESH = 120_000
 const MAX_ROWS = 10_000
 const MAX_BYTES = 4 * 1024 * 1024
 
@@ -58,13 +60,6 @@ const blank = (status: Feed['status']): Feed => ({ status, retrievedAt: null, ve
 export function emptyLive(status: Feed['status']): Live {
   return { source: SOURCE, attribution: 'Miasto Stołeczne Warszawa', bus: blank(status), tram: blank(status) }
 }
-export function freshness(feed: Feed, now: number): Feed {
-  if (!feed.retrievedAt) return feed
-  if (now - Date.parse(feed.retrievedAt) > MAX_STALE) return blank('unavailable')
-  if (feed.status === 'stale') return feed
-  const fresh = feed.vehicles.some(v => now - Date.parse(v.observedAt) <= FRESH)
-  return { ...feed, status: !feed.vehicles.length ? 'empty' : fresh ? 'available' : 'stale' }
-}
 // Bound decompressed response size instead of trusting Content-Length.
 export async function boundedJson(response: Response): Promise<unknown> {
   if (!response.body) throw new Error('empty response')
@@ -109,17 +104,22 @@ export class WarsawLive {
   private snapshot?: Live
   private lastAttempt = 0
   private pending?: Promise<Live>
-  constructor(private state: { storage: Storage; blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T> }, private env: { WARSAW_API_KEY?: string }) {
+  constructor(private state: { storage: Storage; blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T> }, private env: { WARSAW_API_KEY?: string; ASSETS?: { fetch(request: Request): Promise<Response> } }) {
     void state.blockConcurrencyWhile(async () => {
       this.snapshot = await state.storage.get<Live>('snapshot')
       this.lastAttempt = await state.storage.get<number>('attempt') ?? 0
     })
   }
-  private async refresh(key: string) {
+  private async refresh(key: string, city: CityId) {
     const now = Date.now()
     this.lastAttempt = now
     await this.state.storage.put({ attempt: now })
-    const last = this.snapshot ?? emptyLive('unavailable')
+    const last = this.snapshot ?? (city === 'warsaw' ? emptyLive('unavailable') : emptyCityLive(city, 'unavailable'))
+    if (city !== 'warsaw') {
+      this.snapshot = await refreshCity(city, last, this.env.ASSETS)
+      await this.state.storage.put({ snapshot: this.snapshot })
+      return this.snapshot
+    }
     const [bus, tram] = await Promise.all([fetchMode(key, 'bus', last.bus), fetchMode(key, 'tram', last.tram)])
     this.snapshot = { ...last, bus, tram }
     await this.state.storage.put({ snapshot: this.snapshot })
@@ -127,13 +127,13 @@ export class WarsawLive {
   }
   private historyCache?: { expires: number; body: string }
   private collection?: Promise<void>
-  private async collect(now: number) {
+  private async collect(now: number, city: CityId) {
     const at = slotTime(now), key = dayKey(at)
     const day = await this.state.storage.get<HistorySlot[]>(key) ?? []
     if (!day.some(s => s.at === new Date(at).toISOString())) {
-      const sample = await (await this.liveResponse()).json() as Live
+      const sample = await (await this.liveResponse(city)).json() as Live
       const measured = Date.now()
-      const slot = { at: new Date(at).toISOString(), bus: freshCount(sample.bus, measured), tram: freshCount(sample.tram, measured) }
+      const slot = { at: new Date(at).toISOString(), bus: freshCount(sample.bus, measured), tram: freshCount(sample.tram, measured), ...(sample.other ? { other: freshCount(sample.other, measured) } : {}) }
       await this.state.storage.put({ [key]: mergeSlot(day, slot) })
       this.historyCache = undefined
     }
@@ -148,33 +148,37 @@ export class WarsawLive {
     }
   }
   async fetch(request?: Request) {
-    const path = request ? new URL(request.url).pathname : "/live"
+    const url = new URL(request?.url ?? "https://internal/live")
+    const path = url.pathname
+    const candidate = url.searchParams.get("city") ?? "warsaw"
+    if (!isCity(candidate)) return new Response(null, { status: 404 })
+    const city = candidate
     if (path === "/history") {
       const now = Date.now()
       if (this.historyCache && this.historyCache.expires > now) return new Response(this.historyCache.body, { headers: { "Content-Type": "application/json" } })
       const days = await this.state.storage.list<HistorySlot[]>({ prefix: "history:" })
-      const body = JSON.stringify({ status: this.env.WARSAW_API_KEY ? "available" : "not_configured", generatedAt: new Date(now).toISOString(), slots: retained([...days.values()].flat(), now).sort((a, b) => a.at.localeCompare(b.at)) })
+      const body = JSON.stringify({ status: (city !== "warsaw" || this.env.WARSAW_API_KEY) ? "available" : "not_configured", generatedAt: new Date(now).toISOString(), slots: retained([...days.values()].flat(), now).sort((a, b) => a.at.localeCompare(b.at)) })
       this.historyCache = { expires: Math.min(now + 60_000, slotTime(now) + 900_000), body }
       return new Response(body, { headers: { "Content-Type": "application/json" } })
     }
     if (path === "/collect") {
-      if (!this.collection) this.collection = this.collect(Date.now()).finally(() => { this.collection = undefined })
+      if (!this.collection) this.collection = this.collect(Date.now(), city).finally(() => { this.collection = undefined })
       await this.collection
       return new Response(null, { status: 204 })
     }
     if (path !== "/live") return new Response(null, { status: 404 })
-    return this.liveResponse()
+    return this.liveResponse(city)
   }
-  private async liveResponse() {
+  private async liveResponse(city: CityId) {
     const key = this.env.WARSAW_API_KEY
-    if (!key) return Response.json(emptyLive('not_configured'))
+    if (!key && city === 'warsaw') return Response.json(emptyLive('not_configured'))
     if (this.pending) await this.pending
-    else if (Date.now() - this.lastAttempt >= REFRESH) {
-      this.pending = this.refresh(key)
+    else if (Date.now() - this.lastAttempt >= (city === "warsaw" ? REFRESH : 60_000)) {
+      this.pending = this.refresh(key ?? "", city)
       try { await this.pending } finally { this.pending = undefined }
     }
-    const value = this.snapshot ?? emptyLive('unavailable')
+    const value = this.snapshot ?? (city === 'warsaw' ? emptyLive('unavailable') : emptyCityLive(city, 'unavailable'))
     const now = Date.now()
-    return Response.json({ ...value, bus: freshness(value.bus, now), tram: freshness(value.tram, now) })
+    return Response.json({ ...value, bus: freshness(value.bus, now), tram: freshness(value.tram, now), ...(value.other ? { other: freshness(value.other, now) } : {}) })
   }
 }

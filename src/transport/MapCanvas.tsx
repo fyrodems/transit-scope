@@ -14,21 +14,24 @@ import { Circle, Fill, Stroke, Style, Text } from 'ol/style'
 import { defaults as controls } from 'ol/control/defaults'
 import type { RouteDetail, Stop, Vehicle } from './contract'
 import 'ol/ol.css'
+import { cities, type CityId } from './cities'
 import type { Language } from '../lib/preferences'
 import type Polygon from 'ol/geom/Polygon'
 
 const pointStyle = (color: string, radius: number) => new Style({
   image: new Circle({ radius, fill: new Fill({ color }), stroke: new Stroke({ color: '#fff', width: 1.5 }) }),
 })
-const styles = { bus: pointStyle('#176ca1', 5), tram: pointStyle('#b54d20', 6), stop: pointStyle('#344b76', 3), stale: pointStyle('#777777', 5) }
+const styles = { bus: pointStyle('#176ca1', 5), tram: pointStyle('#b54d20', 6), other: pointStyle('#76549a', 5), stop: pointStyle('#344b76', 3), stale: pointStyle('#777777', 5) }
 const distantStop = pointStyle('rgba(52,75,118,0.65)', 1.6)
 const routeStyle = [new Style({ stroke: new Stroke({ color: '#ffffff', width: 7 }) }), new Style({ stroke: new Stroke({ color: '#3765b3', width: 4 }) })]
 const selectedStyle = new Style({ image: new Circle({ radius: 11, fill: new Fill({ color: 'rgba(255,255,255,0.2)' }), stroke: new Stroke({ color: '#172c48', width: 3 }) }), zIndex: 100 })
 const lineStyles = new Map<string, Style>()
-function vehicleStyle(v: Vehicle, isStale: boolean, resolution: number) {
-  const basic = isStale ? styles.stale : styles[v.mode]
+const delayedStyle = pointStyle('#c12f49', 6)
+const onTimeStyle = pointStyle('#00826c', 5)
+function vehicleStyle(v: Vehicle, isStale: boolean, resolution: number, delays: boolean) {
+  const basic = isStale ? styles.stale : delays && v.delaySeconds !== undefined ? v.delaySeconds > 180 ? delayedStyle : onTimeStyle : styles[v.mode]
   if (resolution > 12) return basic
-  const key = v.mode + ':' + v.line + ':' + isStale
+  const key = v.mode + ':' + v.line + ':' + isStale + ':' + (delays ? v.delaySeconds === undefined ? 'unknown' : v.delaySeconds > 180 ? 'late' : 'on-time' : 'mode')
   let style = lineStyles.get(key)
   if (!style) {
     if (lineStyles.size > 2000) lineStyles.clear()
@@ -40,9 +43,9 @@ function vehicleStyle(v: Vehicle, isStale: boolean, resolution: number) {
 type Selection = { kind: 'vehicle' | 'stop'; id: string }
 interface Props {
   vehicles: Vehicle[]; stops: Stop[]; route?: RouteDetail; stale: Set<string>
-  language: Language; coverageRadius?: number; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
+  showDelays?: boolean; city?: CityId; language: Language; coverageRadius?: number; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
 }
-export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, language }: Props) {
+export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, language, city = 'warsaw', showDelays = false }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OLMap | null>(null)
   const [tileError, setTileError] = useState(false)
@@ -53,6 +56,8 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
   const coverageCache = useRef<{ stops: Stop[]; features: Map<number, Feature<Polygon>[]> } | null>(null)
   const instructions = useId()
   const selectRef = useRef(onSelect)
+  const delayRef = useRef(showDelays)
+  useEffect(() => { delayRef.current = showDelays; vehicleSource.changed() }, [showDelays, vehicleSource])
   useEffect(() => { selectRef.current = onSelect }, [onSelect])
   useEffect(() => {
     if (!element.current || typeof ResizeObserver === 'undefined') return
@@ -67,9 +72,9 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
         new VectorLayer({ source: coverageSource, style: new Style({ fill: new Fill({ color: 'rgba(0,125,110,0.13)' }), stroke: new Stroke({ color: 'rgba(0,125,110,0.45)', width: 1 }) }) }),
         new VectorLayer({ source: routeSource, style: routeStyle }),
         new VectorLayer({ source: stopSource, style: (f, resolution) => f.get('selected') ? [styles.stop, selectedStyle] : resolution > 45 ? distantStop : styles.stop }),
-        new VectorLayer({ source: vehicleSource, style: (f, resolution) => { const v = f.get('vehicle') as Vehicle; const style = vehicleStyle(v, f.get('stale'), resolution); return f.get('selected') ? [style, selectedStyle] : style } }),
+        new VectorLayer({ source: vehicleSource, style: (f, resolution) => { const v = f.get('vehicle') as Vehicle; const style = vehicleStyle(v, f.get('stale'), resolution, delayRef.current); return f.get('selected') ? [style, selectedStyle] : style } }),
       ],
-      view: new View({ center: fromLonLat([21.0122, 52.2297]), zoom: 11, minZoom: 8, maxZoom: 19 }),
+      view: new View({ center: fromLonLat(cities[city].center), zoom: cities[city].zoom, minZoom: 8, maxZoom: 19 }),
     })
     mapRef.current = map
     map.on('singleclick', event => {
@@ -81,7 +86,7 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     })
     map.on('pointermove', event => { const target = map.getTargetElement(); if (!event.dragging && target) target.style.cursor = map.hasFeatureAtPixel(event.pixel, { hitTolerance: 4, layerFilter: layer => layer === map.getLayers().item(3) || layer === map.getLayers().item(4) }) ? 'pointer' : '' })
     return () => { map.setTarget(undefined); map.dispose(); mapRef.current = null }
-  }, [vehicleSource, stopSource, routeSource, coverageSource])
+  }, [vehicleSource, stopSource, routeSource, coverageSource, city])
   useEffect(() => {
     const source = vehicleSource
     const ids = new Set(vehicles.map(v => v.id))
@@ -146,7 +151,7 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     <div className="map-frame">
     <div ref={element} tabIndex={0} role="region" aria-label={label} aria-describedby={instructions} className={'map-canvas ' + (dark ? 'dark-map' : '')} />
     {tileError && <p className="absolute bottom-8 left-2 right-2 bg-card border border-border p-2 text-xs" role="note">{language === 'pl' ? 'Nie udało się wczytać podkładu mapy. Dane transportowe mogą być nadal widoczne.' : 'Basemap tiles unavailable. Transport features may still be visible.'}</p>}
-    <button className="map-reset" onClick={() => mapRef.current?.getView().animate({ center: fromLonLat([21.0122, 52.2297]), zoom: 11, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 })}>{center}</button>
+    <button className="map-reset" onClick={() => mapRef.current?.getView().animate({ center: fromLonLat(cities[city].center), zoom: cities[city].zoom, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 })}>{center}</button>
     </div>
   </div>
 }

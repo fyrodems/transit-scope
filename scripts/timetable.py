@@ -10,19 +10,23 @@ def seconds(value):
     return h * 3600 + m * 60 + s
 
 
-def service_dates(rows):
+def service_dates(rows, window=None):
     dates = collections.defaultdict(set)
     for row in rows("calendar.txt", True):
         start = dt.datetime.strptime(row["start_date"], "%Y%m%d").date()
         end = dt.datetime.strptime(row["end_date"], "%Y%m%d").date()
-        if not 0 <= (end - start).days <= 366:
+        if start > end or (window is None and (end - start).days > 366):
             raise ValueError("Unexpected calendar span")
+        if window:
+            start, end = max(start, window[0]), min(end, window[1])
         while start <= end:
             if row.get(start.strftime("%A").lower()) == "1":
                 dates[row["service_id"]].add(start.isoformat())
             start += dt.timedelta(days=1)
     for row in rows("calendar_dates.txt", True):
         day = dt.datetime.strptime(row["date"], "%Y%m%d").date().isoformat()
+        if window and not window[0].isoformat() <= day <= window[1].isoformat():
+            continue
         if row["exception_type"] == "1":
             dates[row["service_id"]].add(day)
         elif row["exception_type"] == "2":

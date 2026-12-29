@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from timetable import seconds, service_dates, frequency_windows, route_timetable
 
 
-def import_gtfs(archive, output, source, attribution, approved_warsaw_community=False, retrieved_at=None):
+def import_gtfs(archive, output, source, attribution, approved_warsaw_community=False, retrieved_at=None, namespace="", source_terms=None):
     retrieved_at = retrieved_at or dt.datetime.now(dt.timezone.utc)
     if approved_warsaw_community and source != "https://mkuran.pl/gtfs/warsaw.zip":
         raise ValueError("Unexpected community source")
@@ -58,16 +58,29 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
             raise ValueError("Attribution required")
         def position(row, lon, lat):
             point = [round(float(row[lon]), 6), round(float(row[lat]), 6)]
-            if not (20 < point[0] < 23 and 51 < point[1] < 54):
-                raise ValueError("Unexpected coordinates in Warsaw feed")
+            if not ((20 < point[0] < 23 and 51 < point[1] < 54) if not namespace else (13 < point[0] < 25 and 48 < point[1] < 56)):
+                raise ValueError("Unexpected coordinates in transport feed")
             return point
         stops = {r["stop_id"]: {"id": r["stop_id"], "name": r["stop_name"], "position": position(r, "stop_lon", "stop_lat")}
                  for r in rows("stops.txt") if r.get("stop_lat") and r.get("stop_lon")}
         modes = {"0": "tram", "1": "metro", "2": "rail", "3": "bus"}
-        routes = {r["route_id"]: {"id": hashlib.sha256(r["route_id"].encode()).hexdigest()[:24],
+        def route_mode(raw):
+            if raw in modes:
+                return modes[raw]
+            code = int(raw)
+            if 700 <= code < 800 or 200 <= code < 300:
+                return "bus"
+            if 900 <= code < 1000:
+                return "tram"
+            if 100 <= code < 200:
+                return "rail"
+            if 400 <= code < 500 or code == 500 or code == 600:
+                return "metro"
+            return "other"
+        routes = {r["route_id"]: {"id": hashlib.sha256((namespace + r["route_id"]).encode()).hexdigest()[:24],
                                 "line": r.get("route_short_name") or r["route_id"],
                                 "name": r.get("route_long_name") or r.get("route_short_name") or r["route_id"],
-                                "mode": modes.get(r["route_type"], "other")} for r in rows("routes.txt")}
+                                "mode": route_mode(r["route_type"])} for r in rows("routes.txt")}
         trips = {}
         trip_rows = collections.defaultdict(list)
         events = collections.defaultdict(list)
@@ -89,9 +102,9 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
                 departure = r.get("departure_time") or r.get("arrival_time")
                 events[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], seconds(departure) if departure else None, r.get("pickup_type") != "1"))
         shapes = collections.defaultdict(list)
-        for r in rows("shapes.txt"):
+        for r in rows("shapes.txt", optional=bool(namespace)):
             shapes[r["shape_id"]].append((int(r["shape_pt_sequence"]), position(r, "shape_pt_lon", "shape_pt_lat")))
-        if not shapes or not routes or not stops or not trips:
+        if (not shapes and not namespace) or not routes or not stops or not trips:
             raise ValueError("Incomplete GTFS network")
         dates = []
         for r in rows("calendar.txt", True):
@@ -106,19 +119,25 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
                 stop_modes[stop_id].add(routes[route_id]["mode"])
         for stop_id, stop in stops.items():
             stop["modes"] = sorted(stop_modes[stop_id])
-        active_dates = service_dates(rows)
+        day = retrieved_at.astimezone(ZoneInfo("Europe/Warsaw")).date()
+        active_dates = service_dates(rows, (day - dt.timedelta(days=1), day + dt.timedelta(days=45)) if namespace else None)
+        if namespace:
+            valid_from, valid_until = max(valid_from, (day - dt.timedelta(days=1)).isoformat()), min(valid_until, (day + dt.timedelta(days=45)).isoformat())
+            if valid_from > valid_until:
+                # The network remains usable for geometry, but the timetable is outside the importer horizon.
+                valid_from, valid_until = None, None
         windows = frequency_windows(rows)
         route_output = {}
         for route_id, route in routes.items():
             shape_ids = shapes_by_route[route_id]
-            if any(s not in shapes for s in shape_ids):
+            if not namespace and any(s not in shapes for s in shape_ids):
                 raise ValueError("Unknown geometry referenced by trip")
             route_output[route["id"]] = {**route, "stopIds": sorted(stop_ids[route_id]),
-                "shapes": [[p for _, p in sorted(shapes[s])] for s in sorted(shape_ids) if len(shapes[s]) > 1]}
-        if not any(r["shapes"] for r in route_output.values()):
+                "shapes": [[p for _, p in sorted(shapes[s])] for s in sorted(shape_ids) if s in shapes and len(shapes[s]) > 1]}
+        if not namespace and not any(r["shapes"] for r in route_output.values()):
             raise ValueError("No usable route geometry")
         today = retrieved_at.astimezone(ZoneInfo("Europe/Warsaw")).date().isoformat()
-        network = {"status": "available" if valid_from <= today <= valid_until else "stale", "data": {
+        network = {"status": "available" if valid_from and valid_until and valid_from <= today <= valid_until else "stale", "data": {
             "source": source, "attribution": attributions, "retrievedAt": retrieved_at.isoformat().replace("+00:00", "Z"), "sourceCreatedAt": created_at,
             "feedVersion": version,
             "validFrom": valid_from, "validUntil": valid_until, "stops": list(stops.values()),
@@ -129,11 +148,20 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
             network["data"]["sourceTerms"] = "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"
             network["data"]["geometryLicense"] = "https://opendatacommons.org/licenses/odbl/1-0/"
             network["data"]["busGeometryDownload"] = "/transport/bus-shapes.zip"
+        if namespace:
+            network["data"]["sourceTerms"] = source_terms
+            for stop in network["data"]["stops"]:
+                stop["id"] = namespace + stop["id"]
+            for detail in route_output.values():
+                detail["stopIds"] = [namespace + sid for sid in detail["stopIds"]]
         output = Path(output)
         (output / "routes").mkdir(parents=True, exist_ok=True)
         (output / "timetables").mkdir(parents=True, exist_ok=True)
         for route_id, route in routes.items():
             timetable = route_timetable(trip_rows[route_id], events, windows, active_dates)
+            if namespace:
+                for pattern in timetable["patterns"]:
+                    pattern["stopIds"] = [namespace + sid for sid in pattern["stopIds"]]
             (output / "timetables" / f"{route['id']}.json").write_text(json.dumps(timetable, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         for route_id, data in route_output.items():
             (output / "routes" / f"{route_id}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -153,6 +181,8 @@ def import_gtfs(archive, output, source, attribution, approved_warsaw_community=
                 derived.writestr("LICENSE.txt", notice)
                 derived.writestr("bus-shapes.json", json.dumps(licensed, separators=(",", ":")))
             print(f"Source version: {version}; normalized ODbL bus geometries: {len(licensed)}")
+        if namespace:
+            (output / ("lookup-" + namespace.rstrip(":") + ".json")).write_text(json.dumps({"routes": {rid: [row["line"], row["mode"], row["id"]] for rid, row in routes.items()}, "trips": trips}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"Imported {len(stops)} stops, {len(routes)} routes, {len(shapes)} shapes; service {valid_from}–{valid_until}")
 
 

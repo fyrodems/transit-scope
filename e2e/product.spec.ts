@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('route explorer, coverage radius/mode and historical gaps', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ts-city', 'warsaw'))
   const id = 'a'.repeat(24)
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' }).format(new Date())
   const stamp = new Date().toISOString()

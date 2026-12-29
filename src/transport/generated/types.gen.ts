@@ -27,7 +27,9 @@ export type GetApiHealthResponse = GetApiHealthResponses[keyof GetApiHealthRespo
 export type GetApiTransportLiveData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        city?: 'krakow' | 'gzm' | 'szczecin' | 'poznan' | 'gdansk' | 'lodz' | 'warsaw';
+    };
     url: '/api/transport/live';
 };
 
@@ -36,8 +38,8 @@ export type GetApiTransportLiveResponses = {
      * Independent source status per mode
      */
     200: {
-        source: 'https://api.um.warszawa.pl';
-        attribution: 'Miasto Stołeczne Warszawa';
+        source: string;
+        attribution: string;
         bus: {
             status: 'available' | 'stale' | 'unavailable' | 'not_configured' | 'empty';
             retrievedAt: string | null;
@@ -46,12 +48,17 @@ export type GetApiTransportLiveResponses = {
                 number: string;
                 line: string;
                 brigade: string;
-                mode: 'bus' | 'tram';
+                mode: 'bus' | 'tram' | 'other';
                 position: [
                     number,
                     number
                 ];
                 observedAt: string;
+                delaySeconds?: number;
+                nextAt?: string;
+                tripId?: string;
+                routeId?: string;
+                stale?: boolean;
             }>;
         };
         tram: {
@@ -62,14 +69,43 @@ export type GetApiTransportLiveResponses = {
                 number: string;
                 line: string;
                 brigade: string;
-                mode: 'bus' | 'tram';
+                mode: 'bus' | 'tram' | 'other';
                 position: [
                     number,
                     number
                 ];
                 observedAt: string;
+                delaySeconds?: number;
+                nextAt?: string;
+                tripId?: string;
+                routeId?: string;
+                stale?: boolean;
             }>;
         };
+        other?: {
+            status: 'available' | 'stale' | 'unavailable' | 'not_configured' | 'empty';
+            retrievedAt: string | null;
+            vehicles: Array<{
+                id: string;
+                number: string;
+                line: string;
+                brigade: string;
+                mode: 'bus' | 'tram' | 'other';
+                position: [
+                    number,
+                    number
+                ];
+                observedAt: string;
+                delaySeconds?: number;
+                nextAt?: string;
+                tripId?: string;
+                routeId?: string;
+                stale?: boolean;
+            }>;
+        };
+        alerts?: Array<string>;
+        sourceIssues?: Array<string>;
+        cancelledTrips?: number;
     };
 };
 
@@ -78,7 +114,9 @@ export type GetApiTransportLiveResponse = GetApiTransportLiveResponses[keyof Get
 export type GetApiTransportNetworkData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        city?: 'krakow' | 'gzm' | 'szczecin' | 'poznan' | 'gdansk' | 'lodz' | 'warsaw';
+    };
     url: '/api/transport/network';
 };
 
@@ -125,7 +163,9 @@ export type GetApiTransportRoutesByIdData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        city?: 'krakow' | 'gzm' | 'szczecin' | 'poznan' | 'gdansk' | 'lodz' | 'warsaw';
+    };
     url: '/api/transport/routes/{id}';
 };
 
@@ -168,7 +208,9 @@ export type GetApiTransportTimetablesByIdData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        city?: 'krakow' | 'gzm' | 'szczecin' | 'poznan' | 'gdansk' | 'lodz' | 'warsaw';
+    };
     url: '/api/transport/timetables/{id}';
 };
 
@@ -216,7 +258,9 @@ export type GetApiTransportTimetablesByIdResponse = GetApiTransportTimetablesByI
 export type GetApiTransportHistoryData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        city?: 'krakow' | 'gzm' | 'szczecin' | 'poznan' | 'gdansk' | 'lodz' | 'warsaw';
+    };
     url: '/api/transport/history';
 };
 
@@ -231,6 +275,7 @@ export type GetApiTransportHistoryResponses = {
             at: string;
             bus: number | null;
             tram: number | null;
+            other?: number | null;
         }>;
     };
 };
