@@ -22,6 +22,9 @@ export const routeDetail = routeSummary.extend({
 })
 export const network = z.object({
   source: z.string().url(), attribution: z.array(z.string()), retrievedAt: time,
+  sourceCreatedAt: time.nullable().optional(), feedVersion: z.string().nullable().optional(),
+  sourceTerms: z.string().url().optional(), geometryLicense: z.string().url().optional(),
+  busGeometryDownload: z.literal('/transport/bus-shapes.zip').optional(),
   validFrom: z.string().nullable(), validUntil: z.string().nullable(), stops: z.array(stop), routes: z.array(routeSummary),
 })
 export const networkResult = z.object({

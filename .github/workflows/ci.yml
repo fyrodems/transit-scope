@@ -29,10 +29,8 @@ jobs:
   source-probe:
     if: github.event_name == 'pull_request' && github.head_ref == 'feat/transport-gis' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Validate authenticated official stop schema
-        env:
-          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
-        run: python3 scripts/import-legacy-stops.py
+      - name: Validate approved community Warsaw GTFS
+        run: bash scripts/fetch-warsaw-gtfs.sh

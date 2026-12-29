@@ -12,9 +12,13 @@ import io
 import json
 from pathlib import Path
 import zipfile
+from zoneinfo import ZoneInfo
 
 
-def import_gtfs(archive, output, source, attribution):
+def import_gtfs(archive, output, source, attribution, approved_warsaw_community=False, retrieved_at=None):
+    retrieved_at = retrieved_at or dt.datetime.now(dt.timezone.utc)
+    if approved_warsaw_community and source != "https://mkuran.pl/gtfs/warsaw.zip":
+        raise ValueError("Unexpected community source")
     with zipfile.ZipFile(archive) as z:
         def rows(name, optional=False):
             if name not in z.namelist():
@@ -30,7 +34,24 @@ def import_gtfs(archive, output, source, attribution):
         agencies = list(rows("agency.txt"))
         if not agencies or any(a["agency_timezone"] != "Europe/Warsaw" for a in agencies):
             raise ValueError("Unexpected agency timezone")
-        extra = [r["organization_name"] for r in rows("attributions.txt", True) if r.get("organization_name")]
+        attribution_rows = list(rows("attributions.txt", True))
+        extra = [r["organization_name"] for r in attribution_rows if r.get("organization_name")]
+        feed_info = next(rows("feed_info.txt", True), {})
+        version = feed_info.get("feed_version")
+        created_at = None
+        if version:
+            try:
+                source_time = dt.datetime.fromisoformat(version)
+                if source_time.tzinfo is None:
+                    source_time = source_time.replace(tzinfo=ZoneInfo("Europe/Warsaw"))
+                created_at = source_time.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+            except ValueError:
+                pass
+        if approved_warsaw_community:
+            if not all(any(name.lower() in item.lower() for item in extra) for name in ("Zarząd Transportu Miejskiego", "Mikołaj Kuranowski", "OpenStreetMap", "ODbL")):
+                raise ValueError("Expected publisher attributions missing")
+            if not created_at or "Kuranowski" not in feed_info.get("feed_publisher_name", ""):
+                raise ValueError("Missing or unexpected feed metadata")
         attributions = list(dict.fromkeys(attribution + extra))
         if not attributions:
             raise ValueError("Attribution required")
@@ -81,17 +102,38 @@ def import_gtfs(archive, output, source, attribution):
                 "shapes": [[p for _, p in sorted(shapes[s])] for s in sorted(shape_ids) if len(shapes[s]) > 1]}
         if not any(r["shapes"] for r in route_output.values()):
             raise ValueError("No usable route geometry")
-        now = dt.datetime.now(dt.timezone.utc)
-        today = now.date().isoformat()
+        today = retrieved_at.astimezone(ZoneInfo("Europe/Warsaw")).date().isoformat()
         network = {"status": "available" if valid_from <= today <= valid_until else "stale", "data": {
-            "source": source, "attribution": attributions, "retrievedAt": now.isoformat().replace("+00:00", "Z"),
+            "source": source, "attribution": attributions, "retrievedAt": retrieved_at.isoformat().replace("+00:00", "Z"), "sourceCreatedAt": created_at,
+            "feedVersion": version,
             "validFrom": valid_from, "validUntil": valid_until, "stops": list(stops.values()),
             "routes": sorted(routes.values(), key=lambda r: (r["mode"], r["line"]))}}
+        if approved_warsaw_community:
+            if network["status"] != "available":
+                raise ValueError("GTFS service dates not current")
+            network["data"]["sourceTerms"] = "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"
+            network["data"]["geometryLicense"] = "https://opendatacommons.org/licenses/odbl/1-0/"
+            network["data"]["busGeometryDownload"] = "/transport/bus-shapes.zip"
         output = Path(output)
         (output / "routes").mkdir(parents=True, exist_ok=True)
         for route_id, data in route_output.items():
             (output / "routes" / f"{route_id}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         (output / "network.json").write_text(json.dumps(network, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        if approved_warsaw_community:
+            # Release the normalized OSM-derived bus geometry in machine-readable form,
+            # without assigning ODbL to the separate ZTM timetable/stop database.
+            licensed = [{"id": r["id"], "shapes": r["shapes"]} for r in route_output.values() if r["mode"] == "bus" and r["shapes"]]
+            notice = ("Bus geometry: © OpenStreetMap contributors, ODbL 1.0\n"
+                      "License: https://opendatacommons.org/licenses/odbl/1-0/\n"
+                      "Attribution: https://www.openstreetmap.org/copyright\n"
+                      f"Source: {source} (GTFS by Mikołaj Kuranowski, data by ZTM Warszawa)\n"
+                      f"Feed version: {version}\nRetrieved: {network['data']['retrievedAt']}\n"
+                      "TransitScope normalized/re-rounded the coordinates and grouped shapes by hashed source route ID.\n"
+                      "This archive contains bus geometries, not the complete ZTM timetable database.\n")
+            with zipfile.ZipFile(output / "bus-shapes.zip", "w", compression=zipfile.ZIP_DEFLATED) as derived:
+                derived.writestr("LICENSE.txt", notice)
+                derived.writestr("bus-shapes.json", json.dumps(licensed, separators=(",", ":")))
+            print(f"Source version: {version}; normalized ODbL bus geometries: {len(licensed)}")
         print(f"Imported {len(stops)} stops, {len(routes)} routes, {len(shapes)} shapes; service {valid_from}–{valid_until}")
 
 
@@ -101,7 +143,8 @@ if __name__ == "__main__":
     parser.add_argument("--source", required=True, help="Verified public source URL")
     parser.add_argument("--attribution", action="append", required=True)
     parser.add_argument("--output", default="dist/transport")
+    parser.add_argument("--approved-warsaw-community", action="store_true")
     args = parser.parse_args()
     if not args.source.startswith("https://"):
         parser.error("HTTPS source required")
-    import_gtfs(args.archive, args.output, args.source, args.attribution)
+    import_gtfs(args.archive, args.output, args.source, args.attribution, args.approved_warsaw_community)

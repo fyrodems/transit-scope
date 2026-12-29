@@ -273,6 +273,29 @@
                           "type": "string",
                           "format": "date-time"
                         },
+                        "sourceCreatedAt": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "date-time"
+                        },
+                        "feedVersion": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "sourceTerms": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "geometryLicense": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "busGeometryDownload": {
+                          "type": "string",
+                          "enum": [
+                            "/transport/bus-shapes.zip"
+                          ]
+                        },
                         "validFrom": {
                           "type": "string",
                           "nullable": true

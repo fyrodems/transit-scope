@@ -1,3 +1,4 @@
+import datetime as dt
 import importlib.util
 import json
 from pathlib import Path
@@ -36,6 +37,8 @@ class ImportTests(unittest.TestCase):
                     "stop_times.txt": "trip_id,stop_id\nt1,s1\n",
                     "shapes.txt": "shape_id,shape_pt_sequence,shape_pt_lat,shape_pt_lon\np1,2,52.24,21.02\np1,1,52.23,21.01\n",
                     "calendar.txt": "start_date,end_date\n20261229,20270129\n",
+                    "feed_info.txt": "feed_publisher_name,feed_version\nMikołaj Kuranowski,2026-12-29 00:15:13\n",
+                    "attributions.txt": "organization_name\nZarząd Transportu Miejskiego w Warszawie\nMikołaj Kuranowski\nOpenStreetMap contributors ODbL\n",
                 }
                 for name, content in files.items():
                     archive.writestr(name, content)
@@ -45,6 +48,15 @@ class ImportTests(unittest.TestCase):
             detail = json.loads((root / f"out/routes/{route['id']}.json").read_text())
             self.assertEqual(detail["stopIds"], ["s1"])
             self.assertEqual(detail["shapes"], [[[21.01,52.23],[21.02,52.24]]])
+            importer.import_gtfs(root / "test.zip", root / "licensed", "https://mkuran.pl/gtfs/warsaw.zip", ["Fixture"], True, dt.datetime(2026,12,29,tzinfo=dt.timezone.utc))
+            licensed = json.loads((root / "licensed/network.json").read_text())["data"]
+            self.assertEqual(licensed["sourceCreatedAt"], "2026-12-28T23:15:13Z")
+            self.assertEqual(licensed["busGeometryDownload"], "/transport/bus-shapes.zip")
+            with zipfile.ZipFile(root / "licensed/bus-shapes.zip") as archive:
+                self.assertIn("ODbL", archive.read("LICENSE.txt").decode())
+                self.assertEqual(json.loads(archive.read("bus-shapes.json"))[0]["shapes"], detail["shapes"])
+            with self.assertRaises(ValueError):
+                importer.import_gtfs(root / "test.zip", root / "invalid", "https://example.test", ["Fixture"], True)
 
 
 if __name__ == "__main__":

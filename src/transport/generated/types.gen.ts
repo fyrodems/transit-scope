@@ -92,6 +92,11 @@ export type GetApiTransportNetworkResponses = {
             source: string;
             attribution: Array<string>;
             retrievedAt: string;
+            sourceCreatedAt?: string | null;
+            feedVersion?: string | null;
+            sourceTerms?: string;
+            geometryLicense?: string;
+            busGeometryDownload?: '/transport/bus-shapes.zip';
             validFrom: string | null;
             validUntil: string | null;
             stops: Array<{
