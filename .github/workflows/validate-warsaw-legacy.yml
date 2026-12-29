@@ -1,0 +1,76 @@
+name: Validate Warsaw legacy API
+on:
+  push:
+    branches: [validation/warsaw-legacy-live]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Validate authenticated GPS response (sanitized aggregates only)
+        env:
+          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import time
+          import urllib.parse
+          import urllib.request
+          from zoneinfo import ZoneInfo
+          key = os.environ.get("WARSAW_API_KEY")
+          if not key:
+              raise SystemExit("ERROR: WARSAW_API_KEY is missing")
+          base = "https://api.um.warszawa.pl/api/action/busestrams_get/"
+          tz = ZoneInfo("Europe/Warsaw")
+          def sample(kind):
+              params = urllib.parse.urlencode({"resource_id":"f2e5503e927d-4ad3-9500-4ab9e55deb59","type":kind,"apikey":key})
+              try:
+                  with urllib.request.urlopen(base + "?" + params, timeout=20) as res:
+                      data = json.load(res)
+              except Exception as exc:
+                  print(f"Type {kind}: request failed ({type(exc).__name__})")
+                  return {}
+              rows = data.get("result") if isinstance(data, dict) else None
+              if not isinstance(rows, list):
+                  print(f"Type {kind}: API rejected request or returned non-list result")
+                  return {}
+              now = dt.datetime.now(tz)
+              valid = {}
+              ages = []
+              for item in rows:
+                  try:
+                      lat, lon = float(item["Lat"]), float(item["Lon"])
+                      stamp = dt.datetime.fromisoformat(item["Time"])
+                      if stamp.tzinfo is None:
+                          stamp = stamp.replace(tzinfo=tz)
+                      age = (now - stamp).total_seconds()
+                      ident = (str(item["VehicleNumber"]), str(item["Lines"]), str(item["Brigade"]))
+                      if 51.8 < lat < 53.0 and 20.4 < lon < 21.8:
+                          valid[ident] = (lat, lon, stamp)
+                          ages.append(age)
+                  except (KeyError, ValueError, TypeError):
+                      continue
+              fresh = sum(-30 <= a <= 120 for a in ages)
+              print(f"Type {kind}: {len(rows)} records; {len(valid)} valid vehicles; {fresh} timestamps within 120s; newest age {min(ages):.0f}s" if ages else f"Type {kind}: no valid GPS records")
+              return valid
+          initial = {k:sample(k) for k in (1,2)}
+          time.sleep(20)
+          final = {k:sample(k) for k in (1,2)}
+          passed = True
+          for k in (1,2):
+              a,b = initial[k], final[k]
+              common = a.keys() & b.keys()
+              moved = sum(a[i][:2] != b[i][:2] and b[i][2] > a[i][2] for i in common)
+              now = dt.datetime.now(tz)
+              fresh = sum(-30 <= (now-v[2]).total_seconds() <= 120 for v in b.values())
+              print(f"Type {k}: {moved}/{len(common)} shared vehicles changed position with newer GPS timestamp; {fresh} fresh vehicles")
+              passed &= bool(a and b and moved and fresh)
+          if not passed:
+              raise SystemExit("FAIL: both modes did not demonstrate fresh moving GPS data")
+          print("PASS: live GPS confirmed for buses and trams")
+          PY
