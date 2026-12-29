@@ -103,7 +103,6 @@ export function Coverage({ language, theme, city = 'warsaw' }: { language: Langu
         <div className="coverage-bands">{coverageBands.map(band => <div key={band.label}><span style={{ backgroundColor: band.color }} aria-hidden="true" /><span>{band.label}</span></div>)}</div>
         <p className="text-xs text-muted-foreground">{pl ? `Siatka ok. ${coverageCellSize} m. Liczba rekordów przystanków od środka komórki, bez zmiany skali kolorów po przybliżeniu. Brak koloru oznacza brak przystanków danego typu w zasięgu według dostępnych danych.` : `Approx. ${coverageCellSize} m grid. Counts of stop records within range of each cell center; colors stay fixed when zooming. Uncolored areas have no matching stops in range in the available data.`}</p>
       </div> : <div className="coverage-legend"><strong className="text-sm">{bufferLabel} · {radius} m</strong><p className="text-xs text-muted-foreground">{t.coverageInfo}</p></div>}
-      <p className="mt-2 text-xs text-muted-foreground">{c.coverageNote}</p>
       </div><div className="coverage-inspector">
       <label>{language === 'pl' ? 'Szukaj przystanku' : 'Find stop'}<input className={input} value={search} onChange={e => setSearch(e.target.value)} /></label>
       <FeatureList key={mode + search} items={stops.filter(s => (s.name + ' ' + s.id).toLowerCase().includes(search.toLowerCase())).map(s => ({ id: s.id, label: s.name + ' · ' + s.id }))} label={t.stop} language={language} value={selected} onSelect={setSelected} />
@@ -111,6 +110,7 @@ export function Coverage({ language, theme, city = 'warsaw' }: { language: Langu
       </div></div>{network.data?.status === 'stale' && <p role="status">{pl ? 'Sieć przystanków może być nieaktualna.' : 'The stop network may be out of date.'}</p>}
       <Source data={data} language={language} />
     </>}
+    <p className="text-xs text-muted-foreground">{c.coverageNote}</p>
   </Card>
 }
 export function Analytics({ language, city = 'warsaw' }: { language: Language; city?: CityId }) {
