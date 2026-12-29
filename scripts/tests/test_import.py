@@ -1,5 +1,6 @@
 import datetime as dt
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -18,6 +19,18 @@ def module(name):
 
 
 class ImportTests(unittest.TestCase):
+    def test_current_service_rejects_future_schedule(self):
+        check = module("fetch-city-gtfs").current_service
+        def fixture(day, kind):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as archive:
+                archive.writestr("calendar_dates.txt", f"service_id,date,exception_type\nsvc,{day},{kind}\n")
+            return data.getvalue()
+        today = dt.date(2026, 12, 29)
+        self.assertTrue(check(fixture("20261229", "1"), today))
+        self.assertFalse(check(fixture("20270109", "1"), today))
+        self.assertFalse(check(fixture("20261229", "2"), today))
+
     def test_legacy_stops(self):
         normalize = module("import-legacy-stops").normalize
         row = dict(zespol="1001", slupek="01", nazwa_zespolu="Test", szer_geo="52.23", dlug_geo="21.01")
