@@ -18,7 +18,7 @@ export function FeatureList({ items, value, onSelect, label, language }: {
       {items.slice(start, start + pageSize).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       {!items.length && <option disabled value="">{t.none}</option>}
     </select>
-    <p className="text-sm" aria-live="polite">{t.results}: {items.length ? start + 1 : 0}–{Math.min(start + pageSize, items.length)} / {items.length}</p>
+    <p className="feature-list-meta text-sm" aria-live="polite">{t.results}: {items.length ? start + 1 : 0}–{Math.min(start + pageSize, items.length)} / {items.length}</p>
     {last > 0 && <div className="flex flex-wrap gap-2">
       <button type="button" className="rounded border border-border px-2 py-1 text-sm min-h-9 disabled:opacity-50" disabled={current === 0} onClick={() => setPage(current - 1)}>{t.previous}</button>
       <button type="button" className="rounded border border-border px-2 py-1 text-sm min-h-9 disabled:opacity-50" disabled={current === last} onClick={() => setPage(current + 1)}>{t.next}</button>
