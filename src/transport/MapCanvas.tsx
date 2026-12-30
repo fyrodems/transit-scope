@@ -51,9 +51,9 @@ function vehicleStyle(v: Vehicle, isStale: boolean, resolution: number, delays: 
 type Selection = { kind: 'vehicle' | 'stop'; id: string }
 interface Props {
   vehicles: Vehicle[]; stops: Stop[]; route?: RouteDetail; stale: Set<string>
-  showDelays?: boolean; city?: CityId; language: Language; coverageRadius?: number; coverageMode?: CoverageMode; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
+  showDelays?: boolean; city?: CityId; language: Language; coverageRadius?: number; coverageMode?: CoverageMode; coverageOpacity?: number; label: string; dark: boolean; selected?: Selection; onSelect: (selection: Selection) => void; center: string
 }
-export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, coverageMode = 'buffers', language, city = 'warsaw', showDelays = false }: Props) {
+export default function MapCanvas({ vehicles, stops, route, stale, label, dark, selected, onSelect, center, coverageRadius, coverageMode = 'buffers', coverageOpacity = 55, language, city = 'warsaw', showDelays = false }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OLMap | null>(null)
   const [tileError, setTileError] = useState(false)
@@ -61,6 +61,8 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
   const [stopSource] = useState(() => new VectorSource())
   const [routeSource] = useState(() => new VectorSource())
   const [coverageSource] = useState(() => new VectorSource())
+  const [coverageLayer] = useState(() => new VectorLayer({ source: coverageSource, className: 'ol-layer transit-coverage-layer', style: f => typeof f.get('count') === 'number' ? densityStyle(f.get('count')) : bufferStyle }))
+  useEffect(() => { coverageLayer.setOpacity(coverageMode === 'heatmap' ? coverageOpacity / 100 : 1) }, [coverageLayer, coverageMode, coverageOpacity])
   const coverageCache = useRef<{ stops: Stop[]; city: CityId; features: Map<string, Feature<Polygon>[]> } | null>(null)
   const instructions = useId()
   const selectRef = useRef(onSelect)
@@ -79,7 +81,7 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
       controls: controls({ attributionOptions: { collapsible: false }, rotate: false }),
       layers: [
         new TileLayer({ source: tiles, className: 'ol-layer transit-basemap' }),
-        new VectorLayer({ source: coverageSource, className: 'ol-layer transit-coverage-layer', style: f => typeof f.get('count') === 'number' ? densityStyle(f.get('count')) : bufferStyle }),
+        coverageLayer,
         new VectorLayer({ source: routeSource, style: routeStyle }),
         new VectorLayer({ source: stopSource, style: (f, resolution) => f.get('selected') ? [styles.stop, selectedStyle] : coverageModeRef.current === 'heatmap' && resolution > 8 ? undefined : resolution > 45 ? distantStop : styles.stop }),
         new VectorLayer({ source: vehicleSource, style: (f, resolution) => { const v = f.get('vehicle') as Vehicle; const style = vehicleStyle(v, f.get('stale'), resolution, delayRef.current); return f.get('selected') ? [style, selectedStyle] : style } }),
@@ -96,7 +98,7 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
     })
     map.on('pointermove', event => { const target = map.getTargetElement(); if (!event.dragging && target) target.style.cursor = map.hasFeatureAtPixel(event.pixel, { hitTolerance: 4, layerFilter: layer => layer === map.getLayers().item(3) || layer === map.getLayers().item(4) }) ? 'pointer' : '' })
     return () => { map.setTarget(undefined); map.dispose(); mapRef.current = null }
-  }, [vehicleSource, stopSource, routeSource, coverageSource, city])
+  }, [vehicleSource, stopSource, routeSource, coverageLayer, city])
   useEffect(() => {
     const source = vehicleSource
     const ids = new Set(vehicles.map(v => v.id))

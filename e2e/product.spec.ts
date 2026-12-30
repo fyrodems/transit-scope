@@ -25,30 +25,42 @@ test('route explorer, coverage radius/mode and historical gaps', async ({ page }
   await expect(page.getByRole('button', { name: 'Heatmap' })).toHaveAttribute('aria-pressed', 'true')
   await expect(coverageMap).toHaveAttribute('data-coverage-mode', 'heatmap')
   await expect(page.getByRole('group', { name: 'Heatmap legend' })).toBeVisible()
-  // Verify a real, fully opaque rendered cell matches its legend swatch, including in dark mode.
-  const matchesLegend = () => page.evaluate(() => {
-    const swatch = document.querySelector<HTMLElement>('.coverage-bands > div > span')
+  // Verify the rendered layer and legend share their opacity and base color, including dark mode.
+  const opacity = page.getByRole('slider', { name: 'Heatmap opacity' })
+  await expect(opacity).toHaveValue('55')
+  const matchesLegend = (expected: number) => page.evaluate((alpha) => {
+    const swatch = document.querySelector<HTMLElement>('.coverage-swatch-solid')
+    const preview = document.querySelector<HTMLElement>('.coverage-swatch-preview')
     const canvas = document.querySelector<HTMLCanvasElement>('.transit-coverage-layer canvas')
     const ctx = canvas?.getContext('2d')
-    if (!swatch || !canvas || !ctx || !canvas.width || !canvas.height) return false
+    if (!swatch || !preview || !canvas || !ctx || !canvas.width || !canvas.height) return false
+    if (Math.abs(Number(getComputedStyle(preview).opacity) - alpha) > 0.001) return false
     const rgb = getComputedStyle(swatch).backgroundColor.match(/\d+/g)?.map(Number)
     if (!rgb || getComputedStyle(canvas).filter !== 'none') return false
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
     for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i] === rgb[0] && pixels[i + 1] === rgb[1] && pixels[i + 2] === rgb[2] && pixels[i + 3] === 255) return true
+      if (Math.abs(pixels[i] - rgb[0]) <= 2 && Math.abs(pixels[i + 1] - rgb[1]) <= 2 && Math.abs(pixels[i + 2] - rgb[2]) <= 2 && Math.abs(pixels[i + 3] - Math.round(alpha * 255)) <= 1) return true
     }
     return false
-  })
-  await expect.poll(matchesLegend).toBe(true)
+  }, expected)
+  await expect.poll(() => matchesLegend(0.55)).toBe(true)
+  await opacity.press('End')
+  await expect(opacity).toHaveValue('100')
+  await expect.poll(() => matchesLegend(1)).toBe(true)
+  await opacity.press('Home')
+  for (let i = 0; i < 7; i++) await opacity.press('ArrowRight')
+  await expect(opacity).toHaveValue('55')
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(coverageMap).toHaveClass(/dark-map/)
-  await expect.poll(matchesLegend).toBe(true)
+  await expect.poll(() => matchesLegend(0.55)).toBe(true)
   await page.getByRole('button', { name: 'Switch to light theme' }).click()
   await page.getByRole('button', { name: 'Stop buffers' }).click()
   await expect(coverageMap).toHaveAttribute('data-coverage-mode', 'buffers')
+  await expect(opacity).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Heatmap legend' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Heatmap' }).click()
   await expect(coverageMap).toHaveAttribute('data-coverage-mode', 'heatmap')
+  await expect(opacity).toHaveValue('55')
   await page.getByLabel('Distance').selectOption('800')
   await expect(page.getByLabel('Distance')).toHaveValue('800')
   await expect(page.getByText('Stops within radius 800 m')).toBeVisible()
