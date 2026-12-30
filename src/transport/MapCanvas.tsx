@@ -27,7 +27,7 @@ const bufferStyle = new Style({ fill: new Fill({ color: 'rgba(0,125,110,0.13)' }
 function densityStyle(count: number) {
   const color = coverageColor(count)
   let style = heatStyles.get(color)
-  if (!style) { style = new Style({ fill: new Fill({ color: color + 'd9' }) }); heatStyles.set(color, style) }
+  if (!style) { style = new Style({ fill: new Fill({ color }) }); heatStyles.set(color, style) }
   return style
 }
 const distantStop = pointStyle('rgba(52,75,118,0.65)', 1.6)
@@ -78,8 +78,8 @@ export default function MapCanvas({ vehicles, stops, route, stale, label, dark, 
       target: element.current,
       controls: controls({ attributionOptions: { collapsible: false }, rotate: false }),
       layers: [
-        new TileLayer({ source: tiles }),
-        new VectorLayer({ source: coverageSource, style: f => typeof f.get('count') === 'number' ? densityStyle(f.get('count')) : bufferStyle }),
+        new TileLayer({ source: tiles, className: 'ol-layer transit-basemap' }),
+        new VectorLayer({ source: coverageSource, className: 'ol-layer transit-coverage-layer', style: f => typeof f.get('count') === 'number' ? densityStyle(f.get('count')) : bufferStyle }),
         new VectorLayer({ source: routeSource, style: routeStyle }),
         new VectorLayer({ source: stopSource, style: (f, resolution) => f.get('selected') ? [styles.stop, selectedStyle] : coverageModeRef.current === 'heatmap' && resolution > 8 ? undefined : resolution > 45 ? distantStop : styles.stop }),
         new VectorLayer({ source: vehicleSource, style: (f, resolution) => { const v = f.get('vehicle') as Vehicle; const style = vehicleStyle(v, f.get('stale'), resolution, delayRef.current); return f.get('selected') ? [style, selectedStyle] : style } }),
