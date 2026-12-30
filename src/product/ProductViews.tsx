@@ -76,6 +76,8 @@ export function RouteExplorer({ language, theme, city = 'warsaw' }: { language: 
 export function Coverage({ language, theme, city = 'warsaw' }: { language: Language; theme: Theme; city?: CityId }) {
   const t = labels[language], c = copy[language], network = useNetwork(city), data = network.data?.data
   const [view, setView] = useState<CoverageMode>(() => readPreference('ts-coverage-view', ['heatmap', 'buffers'], 'heatmap'))
+  const [opacity, setOpacity] = useState(() => Number(readPreference('ts-coverage-opacity', Array.from({ length: 17 }, (_, i) => String(20 + i * 5)), '55')))
+  function changeOpacity(next: number) { setOpacity(next); savePreference('ts-coverage-opacity', String(next)) }
   function changeView(next: CoverageMode) { setView(next); savePreference('ts-coverage-view', next) }
   const pl = language === 'pl'
   const viewLabel = pl ? 'Widok mapy' : 'Map view'
@@ -95,12 +97,15 @@ export function Coverage({ language, theme, city = 'warsaw' }: { language: Langu
       </fieldset><label>{t.radius}<select className={input} value={radius} onChange={e => setRadius(Number(e.target.value))}><option value={400}>400 m</option><option value={800}>800 m</option></select></label>
       <label>{t.mode}<select className={input} value={mode} onChange={e => { setMode(e.target.value); setSelected('') }}><option value="all">{t.all}</option>{modes.map(m => <option key={m} value={m}>{t[m]}</option>)}</select></label></div>
     {!data ? <p role="status">{network.isPending ? t.loading : t.noData} {!network.isPending && <Button variant="outline" onClick={() => void network.refetch()}>{c.retry}</Button>}</p> : <>
-      <p className="font-semibold">{t.stopCount}: {stops.length}</p>
+      <div className="coverage-summary"><p className="font-semibold">{t.stopCount}: {stops.length}</p>
+      {view === 'heatmap' && <label className="coverage-opacity-control"><span>{pl ? 'Krycie heatmapy' : 'Heatmap opacity'}</span><input aria-label={pl ? 'Krycie heatmapy' : 'Heatmap opacity'} type="range" min={20} max={100} step={5} value={opacity} onChange={e => changeOpacity(Number(e.target.value))} /><output className="tabular-nums">{opacity}%</output></label>}
+      </div>
       {!stops.length && <p>{t.noData}</p>}
-      <div className="coverage-grid"><div className="route-map-panel"><MapCanvas city={city} vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} coverageMode={view} selected={selection} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={city === 'warsaw' ? t.center : (language === 'pl' ? 'Wycentruj ' : 'Center ') + cities[city].name} language={language} />
+      <div className="coverage-grid"><div className="route-map-panel"><MapCanvas city={city} vehicles={noVehicles} stops={stops} stale={noStale} coverageRadius={radius} coverageMode={view} coverageOpacity={opacity} selected={selection} label={t.coverageMap} dark={theme === 'dark'} onSelect={s => setSelected(s.id)} center={city === 'warsaw' ? t.center : (language === 'pl' ? 'Wycentruj ' : 'Center ') + cities[city].name} language={language} />
       {view === 'heatmap' ? <div className="coverage-legend" role="group" aria-label={pl ? 'Legenda heatmapy' : 'Heatmap legend'}>
         <strong className="text-sm">{pl ? 'Przystanki w promieniu' : 'Stops within radius'} {radius} m</strong>
-        <div className="coverage-bands">{coverageBands.map(band => <div key={band.label}><span style={{ backgroundColor: band.color }} aria-hidden="true" /><span>{band.label}</span></div>)}</div>
+        <div className="coverage-bands">{coverageBands.map(band => <div key={band.label}><div className="coverage-swatch" aria-hidden="true"><span className="coverage-swatch-preview" style={{ backgroundColor: band.color, opacity: opacity / 100 }} /><span className="coverage-swatch-solid" style={{ backgroundColor: band.color }} /></div><span>{band.label}</span></div>)}</div>
+        <p className="text-xs text-muted-foreground">{pl ? 'Próbki: po lewej aktualne krycie na neutralnym tle, po prawej kolor bazowy. Odcień na mapie zależy od podkładu.' : 'Swatches: current opacity on a neutral background (left), base color (right). The basemap affects the blended color.'}</p>
         <p className="text-xs text-muted-foreground">{pl ? `Siatka ok. ${coverageCellSize} m. Liczba rekordów przystanków od środka komórki, bez zmiany skali kolorów po przybliżeniu. Brak koloru oznacza brak przystanków danego typu w zasięgu według dostępnych danych.` : `Approx. ${coverageCellSize} m grid. Counts of stop records within range of each cell center; colors stay fixed when zooming. Uncolored areas have no matching stops in range in the available data.`}</p>
       </div> : <div className="coverage-legend"><strong className="text-sm">{bufferLabel} · {radius} m</strong><p className="text-xs text-muted-foreground">{t.coverageInfo}</p></div>}
       </div><div className="coverage-inspector">
