@@ -25,6 +25,25 @@ test('route explorer, coverage radius/mode and historical gaps', async ({ page }
   await expect(page.getByRole('button', { name: 'Heatmap' })).toHaveAttribute('aria-pressed', 'true')
   await expect(coverageMap).toHaveAttribute('data-coverage-mode', 'heatmap')
   await expect(page.getByRole('group', { name: 'Heatmap legend' })).toBeVisible()
+  // Verify a real, fully opaque rendered cell matches its legend swatch, including in dark mode.
+  const matchesLegend = () => page.evaluate(() => {
+    const swatch = document.querySelector<HTMLElement>('.coverage-bands > div > span')
+    const canvas = document.querySelector<HTMLCanvasElement>('.transit-coverage-layer canvas')
+    const ctx = canvas?.getContext('2d')
+    if (!swatch || !canvas || !ctx || !canvas.width || !canvas.height) return false
+    const rgb = getComputedStyle(swatch).backgroundColor.match(/\d+/g)?.map(Number)
+    if (!rgb || getComputedStyle(canvas).filter !== 'none') return false
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === rgb[0] && pixels[i + 1] === rgb[1] && pixels[i + 2] === rgb[2] && pixels[i + 3] === 255) return true
+    }
+    return false
+  })
+  await expect.poll(matchesLegend).toBe(true)
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+  await expect(coverageMap).toHaveClass(/dark-map/)
+  await expect.poll(matchesLegend).toBe(true)
+  await page.getByRole('button', { name: 'Switch to light theme' }).click()
   await page.getByRole('button', { name: 'Stop buffers' }).click()
   await expect(coverageMap).toHaveAttribute('data-coverage-mode', 'buffers')
   await expect(page.getByRole('group', { name: 'Heatmap legend' })).toHaveCount(0)
